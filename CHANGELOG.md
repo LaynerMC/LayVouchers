@@ -27,12 +27,36 @@ All notable changes to ProVouchers are documented here. This project follows
   - an `items` map while `root.use-different-items-layout` is off in
     `plugins/CrazyVouchers/config.yml`, since CrazyVouchers then fails to load the voucher or
     code;
-  - `has-argument: true`, or `{arg}` in any converted line of a voucher;
+  - `has-argument: true`, or `{arg}` or `%arg%` in any converted line of a voucher;
   - on a code, no `code` value, or a blank one;
   - `chance-commands`, which are converted but which CrazyVouchers 6.0.2 never runs;
-  - a `random-commands` entry with no commands, which is not written, so the line names its
-    key and weight, or, on a code, a `random-commands` weight of 0 or below other than -1,
-    whose entry is not written;
+  - a `random-commands` entry with no commands that is not written, while another entry of
+    the same kind, weighted or without a weight, has commands, so the line names its key and
+    weight. A weighted entry is not held for this when two or more entries without a weight
+    have commands, since it is then paired with each of them, or when the weights add up to
+    infinity, since CrazyVouchers then draws only the last weighted entry;
+  - a `random-commands` entry with a weight of `.nan`, or, on a code, of 0 or below other
+    than -1, which CrazyVouchers never draws, so the entry is not written;
+  - `random-commands` with two or more entries without a weight that, with the weighted
+    entries, make more than 100 pairs, which would take more than 100 `random-rewards` sets,
+    so it is not written;
+  - a command whose `{random}:min-max` starts with another one that the same command or an
+    earlier command of the redeem draws, such as `{random}:1-100` after `{random}:1-10`,
+    since CrazyVouchers can write the shorter one's number over the start of the longer one;
+  - a command that holds `{random:min-max}` or `%random:min-max%`, which CrazyVouchers leaves
+    as written, while ProVouchers draws a number for it. On a code this includes one that
+    `{arg}` forms once it is written as the code, such as `{random:1-{arg}}`;
+  - a command that holds `%player%`, or on a code `%arg%`, which CrazyVouchers leaves as
+    written, while ProVouchers fills `%player%` with the player's name and `%arg%` with
+    nothing;
+  - a command that holds a PlaceholderAPI placeholder with parameters, such as
+    `%player_name%`, which CrazyVouchers fills through PlaceholderAPI when that is
+    installed, while ProVouchers runs a command without PlaceholderAPI;
+  - a command that holds `{world}`, `{x}`, `{y}`, `{z}` or `{prefix}`, which CrazyVouchers
+    fills in every command it runs, or, on a voucher whose `whitelist-permission` is on and
+    lists a permission and whose `blacklist-permission` is off, `{permission}`, which
+    CrazyVouchers fills with the permission that let the player through. ProVouchers leaves
+    them as written;
   - a `limiter` that is on with the older `limit` key and no `amount`, or with an `amount` of
     0 or below, or none. CrazyVouchers refused a code with a negative `amount` to every
     player, operators included, let a voucher with one be redeemed once on the whole server,
@@ -119,13 +143,75 @@ All notable changes to ProVouchers are documented here. This project follows
   `voucher-code:`, `vouchers:` or `voucher-codes:` section; and for two files or entries whose
   names become the same id, naming both. These used to be skipped without a line, and a
   second file with a shared id was reported as an id ProVouchers already had.
+- `/voucher import crazyvouchers` writes `{random}:min-max` in a command as
+  `%random:min-(max-1)%`, such as `{random}:128-256` as `%random:128-255%`, since
+  CrazyVouchers never draws `max` itself. A token written twice in one command gets one
+  number in both places, as in CrazyVouchers. It used to stay as written, so the command got
+  the text instead of a number. A form CrazyVouchers leaves as written, such as
+  `{random}:0-5`, or `{random}:` in a message or lore, stays as written and the import prints
+  a line naming it. After a token whose min equals its max, such as `{random}:2-2`,
+  CrazyVouchers fills a later token of that command only with the number an earlier command
+  of the same redeem drew for it, and the import writes the same. `/voucher reload` also
+  names each file that still holds `{random}:`, which ProVouchers never fills, outside the
+  `permission` of a `permission` condition, which the condition checks as written.
+- `random-commands` with entries both with and without a `weight` keep the odds of
+  CrazyVouchers, which runs one entry without a weight and one weighted entry on every
+  redeem. With two or more entries without a weight, each `random-rewards` set pairs one of
+  them, listed first, with one weighted entry, whose weight it takes: weights 75 and 25 with
+  two entries without one become four sets weighted 75, 75, 25 and 25. A weighted entry with
+  no commands is paired too, so its sets hold only the entry without a weight. With two or
+  more entries without a weight, these used to be merged into one draw where each entry
+  without a weight had weight 1, so a redeem ran only one entry and the entries without a
+  weight almost never ran.
+- On a voucher, a `random-commands` weight of 0 or below marks an entry without a weight,
+  and on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as
+  `weight: '50'`, imports as that number, and a weight that is text but not a number, such
+  as `weight: heavy`, marks an entry without a weight. Each used to be written as a weight
+  ProVouchers refuses, so the file did not load. When the weights add up to infinity, as
+  with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
+  import writes no other weighted entry and prints a line naming that one, which it imports
+  with weight 1 when it has commands.
+- A `random-commands` key with a dot, such as `tier.gold`, imports as one entry, as
+  CrazyVouchers reads it. The import used to read it as a section inside an entry `tier`,
+  so its commands were not imported.
+- A `random-commands` command that starts with a number, such as `70 eco give {player} 100`,
+  imports as written, since CrazyVouchers 6.0.2 runs the number as part of the command, and
+  the import prints a line naming it. The number used to be dropped when the entry had a
+  `weight`, so the command gave a reward it never gave in CrazyVouchers.
+- An imported command keeps its color codes, such as `&a` in
+  `lp user {player} meta setprefix "&a[VIP] "`, as written, since CrazyVouchers runs the
+  command as written. They used to become MiniMessage tags such as `<green>`, which the
+  command then got as text. Messages, names and lore still convert their color codes.
+- A `random-commands` list, the older form that CrazyVouchers 6.0.2 warns about and never
+  runs, prints a line. It used to be dropped without one.
+- A code's `items` import as item rewards, as a voucher's do. They used to be reported as
+  having no equivalent, so the code gave nothing for them.
+- In a code's `commands`, `random-commands` and `options.message`, `{arg}` becomes the code
+  as written, color codes such as `&d` included, as CrazyVouchers fills it. It used to become
+  `%arg%`, which is always empty there. `{arg}` in a code's `whitelist-permission` stays as
+  written, as CrazyVouchers checks it.
+- A message written as a list, in `options.message`, `whitelist-worlds.message` or
+  `options.required-placeholders-message`, imports as its lines joined with `<newline>`, as
+  CrazyVouchers shows them. It used to import as the raw text of the list.
+- The import prints a line for each written line that holds `{world}`, `{x}`, `{y}`, `{z}`,
+  `{prefix}` or `{permission}`, which ProVouchers does not fill, so they stay as written.
+  `{prefix}` in a `two-step-authentication-message` is not named, since ProVouchers fills it
+  there, and neither is a token a command is held for.
+- The import prints a line for an `options.message` that holds `{random:min-max}`,
+  `%random:min-max%` or `%player%`, or on a code `%arg%`, which CrazyVouchers shows as
+  written, while ProVouchers fills them.
+- `/voucher reload` no longer tells you to switch `{player}` or `{arg}` to `%player%` or
+  `%arg%` in the `permission` of a `permission` condition. The condition checks the node
+  exactly as written, with no placeholder filled, so following the advice changed the node
+  it checks.
 - `/voucher reload` and the load at startup report two voucher files that define one voucher
   id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
-  one error naming the file loaded instead, such as `starter.yml: not loaded, as welcome.yml
-  has the same voucher id`, and two bundle files whose names differ only in case are reported
-  the same way. The file whose name sorts last, with uppercase letters before lowercase ones,
-  is still the one loaded; the other used to be dropped without a word. `/voucher reload <id>`
-  still loads the file it names and reports the file it replaces.
+  one error naming the file loaded instead, such as
+  `starter.yml: not loaded, as welcome.yml has the same voucher id`, and two bundle files
+  whose names differ only in case are reported the same way. The file whose name sorts last,
+  with uppercase letters before lowercase ones, is still the one loaded; the other used to
+  be dropped without a word. `/voucher reload <id>` still loads the file it names and
+  reports the file it replaces.
 - A code whose `expiry` is a relative duration loads with a warning from `/voucher reload`,
   since a code has no give time to count the duration from. For a positive duration, such
   as `expiry: 30d`, the warning says the code never expires; for zero or less, such as
