@@ -62,6 +62,12 @@ All notable changes to ProVouchers are documented here. This project follows
   `provouchers.redeem`, which `/voucher redeem` needs, is given to every player. CrazyVouchers
   let operators skip permission and world checks, while ProVouchers conditions apply to
   operators too, so test imported vouchers and codes as a player who is not an operator.
+- The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
+  `plugins/CrazyVouchers` folder, including a run that imports nothing. The
+  `definitions_imported` metric counts the vouchers and codes those runs write, and
+  `definitions_held` counts those of them written with `enabled: false` for review, once for
+  each voucher or code however many `held for review:` lines name it. A voucher or code the
+  import skips counts in neither. The metrics count runs and definitions, never an id.
 
 ### Fixed
 - `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,
