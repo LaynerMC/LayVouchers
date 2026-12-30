@@ -24,6 +24,7 @@ import so.alaz.provouchers.voucher.VoucherCode;
 import so.alaz.provouchers.voucher.VoucherRegistry;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -1561,6 +1562,46 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void leavesOutAChanceCommandsLineWhoseChanceIsNotAboveZero() throws Exception {
+        writeVoucher("Never", """
+            voucher:
+              item: 'paper'
+              commands: [ 'say hi' ]
+              chance-commands:
+                - '0 say never'
+            """);
+        writeVoucher("Old", """
+            voucher:
+              item: 'paper'
+              commands: [ 'say hi' ]
+              chance-commands:
+                - '0 say never'
+                - '-5 say less'
+                - '50 say half'
+            """);
+        VoucherRegistry registry = new VoucherRegistry();
+        MigrationReport result = importer(registry).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher never", "voucher old");
+        assertThat(importedVoucher("never").randomRewards()).isEmpty();
+        Voucher old = importedVoucher("old");
+        assertThat(old.enabled()).isFalse();
+        assertThat(old.randomRewards()).singleElement().satisfies(set -> {
+            assertThat(set.weight()).isEqualTo(50.0);
+            assertThat(set.rewards()).extracting(reward -> reward.payload()).containsExactly("say half");
+        });
+        String notWritten = ", which is not above 0, so it is not written";
+        assertThat(heldLines(result)).containsExactly(
+            "held for review: voucher never: the chance-commands line '0 say never' has chance 0" + notWritten,
+            "held for review: voucher old: the chance-commands line '0 say never' has chance 0" + notWritten,
+            "held for review: voucher old: the chance-commands line '-5 say less' has chance -5" + notWritten,
+            "held for review: voucher old: chance-commands are converted to random-rewards, but CrazyVouchers 6.0.2"
+                + " never runs them, though earlier versions did");
+        assertThat(configManager(registry).reload()).isEmpty();
+        assertThat(registry.getVoucher("old")).isPresent();
+    }
+
+    @Test
     void holdsAnEmptyRandomCommandsEntryAndNamesItsKeyAndWeight() throws Exception {
         writeVoucher("Gaps", """
             voucher:
@@ -1919,6 +1960,39 @@ class CrazyVouchersMigratorTest {
     }
 
     @Test
+    void deletesThePartOfAFileItCouldNotFinishWriting() throws Exception {
+        writeVoucher("Starter", """
+            voucher:
+              item: 'paper'
+              commands:
+                - 'give {player} diamond 1'
+              options:
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    node: 'vouchers.starter'
+            """);
+        Path dataFolder = Files.createDirectories(plugins.resolve("ProVouchers"));
+        CrazyVouchersMigrator fullDisk = new CrazyVouchersMigrator(dataFolder.toFile(), new VoucherRegistry(),
+            () -> LOADED_WORLDS, name -> false, (out, target) -> {
+                String contents = out.saveToString();
+                Files.writeString(target.toPath(), contents.substring(0, contents.indexOf("conditions:")));
+                throw new IOException("No space left on device");
+            });
+
+        MigrationReport result = fullDisk.migrate();
+
+        assertThat(result.imported()).isEmpty();
+        assertThat(result.held()).isEmpty();
+        assertThat(result.skipped())
+            .containsExactly("voucher starter: could not write file (No space left on device)");
+        assertThat(plugins.resolve("ProVouchers/vouchers/starter.yml")).doesNotExist();
+        assertThat(importer(new VoucherRegistry()).migrate().imported()).containsExactly("voucher starter");
+        assertThat(importedVoucher("starter").conditionMaps()).singleElement().satisfies(condition -> assertThat(
+            condition).containsEntry("type", "permission").containsEntry("permission", "vouchers.starter"));
+    }
+
+    @Test
     void heldDefinitionsLoadAndRefuseEveryPlayerAfterTheReload() throws Exception {
         writeVoucher("No-Staff", """
             voucher:
@@ -2019,7 +2093,9 @@ class CrazyVouchersMigratorTest {
         assertThat(code.usesPerPlayer()).isEqualTo(1);
         assertThat(code.conditionMaps()).isEmpty();
         assertThat(heldLines(result)).isEmpty();
-        assertThat(result.warnings()).noneMatch(w -> w.contains("starter-money"));
+        assertThat(result.warnings()).filteredOn(w -> w.contains("starter-money")).containsExactly("starter-money:"
+            + " options.message holds {prefix}, which CrazyVouchers fills with its prefix, while the import removes it,"
+            + " so the message shows without the prefix");
     }
 
     @Test
@@ -2348,6 +2424,222 @@ class CrazyVouchersMigratorTest {
         assertThat(member.maxUses()).isEqualTo(-1);
         assertThat(result.skipped()).isEmpty();
         assertThat(heldLines(result)).isEmpty();
+    }
+
+    @Test
+    void importsEachSingleFileEntryWhoseNameHoldsADotAsOneDefinition() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              vip.rank:
+                item: 'paper'
+                commands: [ 'lp user {player} parent set vip' ]
+              vip.gold:
+                item: 'gold_ingot'
+                commands: [ 'give {player} gold_ingot 5' ]
+            """);
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              free.cash:
+                code: 'FREE'
+                commands: [ 'eco give {player} 100' ]
+                options:
+                  enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher vip_rank", "voucher vip_gold", "code free_cash");
+        assertThat(importedVoucher("vip_rank").rewards()).extracting(reward -> reward.payload())
+            .containsExactly("lp user %player% parent set vip");
+        Voucher gold = importedVoucher("vip_gold");
+        assertThat(gold.item().material()).isEqualTo("GOLD_INGOT");
+        assertThat(gold.rewards()).extracting(reward -> reward.payload()).containsExactly("give %player% gold_ingot 5");
+        VoucherCode code = importedCode("free_cash");
+        assertThat(code.code()).isEqualTo("FREE");
+        assertThat(code.enabled()).isTrue();
+        assertThat(code.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 100");
+        assertThat(result.skipped()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("no equivalent"));
+    }
+
+    @Test
+    void importsASingleFileEntryWhoseNameHoldsADotBeforeAnEntryNamedForItsFirstPart() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Path cv = plugins.resolve("CrazyVouchers");
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              vip.rank:
+                item: 'paper'
+                commands: [ 'lp user {player} parent set vip' ]
+              vip:
+                item: 'diamond'
+                commands: [ 'say vip' ]
+                rank:
+                  item: 'stone'
+            """);
+        Files.writeString(cv.resolve("codes.yml"), """
+            voucher-codes:
+              free.cash:
+                code: 'FREE'
+                commands: [ 'eco give {player} 100' ]
+                options:
+                  enabled: true
+              free:
+                code: 'GIFT'
+                commands: [ 'say gift' ]
+                options:
+                  enabled: true
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported())
+            .containsExactly("voucher vip_rank", "voucher vip", "code free_cash", "code free");
+        Voucher rank = importedVoucher("vip_rank");
+        assertThat(rank.item().material()).isEqualTo("PAPER");
+        assertThat(rank.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("lp user %player% parent set vip");
+        Voucher vip = importedVoucher("vip");
+        assertThat(vip.item().material()).isEqualTo("DIAMOND");
+        assertThat(vip.rewards()).extracting(reward -> reward.payload()).containsExactly("say vip");
+        VoucherCode cash = importedCode("free_cash");
+        assertThat(cash.code()).isEqualTo("FREE");
+        assertThat(cash.rewards()).extracting(reward -> reward.payload()).containsExactly("eco give %player% 100");
+        assertThat(importedCode("free").code()).isEqualTo("GIFT");
+        assertThat(result.skipped()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("vip_rank:") || w.startsWith("free_cash:"));
+    }
+
+    @Test
+    void importsASingleFileEntryWithItsOwnKeysBeforeAnEntryNamedForOneOfThem() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              vip:
+                item: 'diamond'
+                commands: [ 'lp user {player} parent set vip' ]
+                options:
+                  permission:
+                    whitelist-permission:
+                      toggle: true
+                      node: 'vouchers.vip'
+              vip.options:
+                item: 'paper'
+                commands: [ 'say hi' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher vip", "voucher vip_options");
+        Voucher vip = importedVoucher("vip");
+        assertThat(vip.enabled()).isTrue();
+        assertThat(vip.item().material()).isEqualTo("DIAMOND");
+        assertThat(vip.rewards()).extracting(reward -> reward.payload())
+            .containsExactly("lp user %player% parent set vip");
+        assertThat(vip.conditionMaps()).singleElement().satisfies(condition -> assertThat(condition)
+            .containsEntry("type", "permission").containsEntry("permission", "vouchers.vip"));
+        Voucher options = importedVoucher("vip_options");
+        assertThat(options.item().material()).isEqualTo("PAPER");
+        assertThat(options.rewards()).extracting(reward -> reward.payload()).containsExactly("say hi");
+        assertThat(result.skipped()).isEmpty();
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.contains("no equivalent"));
+    }
+
+    @Test
+    void holdsASingleFileEntryWhoseNameHoldsADotForAKeyTheImportCannotRead() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              vip.rank:
+                item: 'paper'
+                commands: [ 'lp user {player} parent set vip' ]
+                options:
+                  '': 'x'
+              vip.gold:
+                item: 'gold_ingot'
+                commands: [ 'give {player} gold_ingot 5' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).containsExactly("voucher vip_rank", "voucher vip_gold");
+        assertThat(heldLines(result)).containsExactly("held for review: voucher vip_rank: the key '' under options"
+            + " is not imported, since the import cannot read a key that is empty or ends in a dot");
+        assertThat(importedVoucher("vip_rank").enabled()).isFalse();
+        assertThat(importedVoucher("vip_gold").enabled()).isTrue();
+    }
+
+    @Test
+    void holdsASingleFileEntryOnlyForAKeyTheImportCannotReadInItsOwnKeys() throws Exception {
+        writeConfig("""
+            settings:
+              file-system: SINGLE
+            """);
+        Files.writeString(plugins.resolve("CrazyVouchers/vouchers.yml"), """
+            vouchers:
+              vip:
+                item: 'diamond'
+                commands: [ 'say vip' ]
+              vip.rank:
+                item: 'paper'
+                commands: [ 'say rank' ]
+                options:
+                  '': 'x'
+              gold:
+                item: 'gold_ingot'
+                commands: [ 'say gold' ]
+                rank:
+                  options:
+                    '': 'y'
+              gold.rank:
+                item: 'stone'
+                commands: [ 'say gold rank' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported())
+            .containsExactly("voucher vip", "voucher vip_rank", "voucher gold", "voucher gold_rank");
+        String unread = " is not imported, since the import cannot read a key that is empty or ends in a dot";
+        assertThat(heldLines(result)).containsExactlyInAnyOrder(
+            "held for review: voucher vip_rank: the key '' under options" + unread,
+            "held for review: voucher gold: the key '' under rank.options" + unread);
+        assertThat(importedVoucher("vip").enabled()).isTrue();
+        assertThat(importedVoucher("vip_rank").enabled()).isFalse();
+        assertThat(importedVoucher("gold").enabled()).isFalse();
+        assertThat(importedVoucher("gold_rank").enabled()).isTrue();
+    }
+
+    @Test
+    void listsEachInactiveSingleFileEntryWhoseNameHoldsADot() throws Exception {
+        Path cv = Files.createDirectories(plugins.resolve("CrazyVouchers"));
+        Files.writeString(cv.resolve("vouchers.yml"), """
+            vouchers:
+              vip.rank:
+                item: 'paper'
+                commands: [ 'lp user {player} parent set vip' ]
+              vip.gold:
+                item: 'gold_ingot'
+                commands: [ 'give {player} gold_ingot 5' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        assertThat(result.imported()).isEmpty();
+        String inactive = ": vouchers.yml is inactive, since settings.file-system in CrazyVouchers/config.yml is"
+            + " MULTIPLE, so CrazyVouchers loads only the vouchers folder";
+        assertThat(result.skipped()).containsExactly("voucher vip_rank" + inactive, "voucher vip_gold" + inactive);
     }
 
     @Test
@@ -3749,6 +4041,146 @@ class CrazyVouchersMigratorTest {
                 "blacklisted: no equivalent for 'options.permission.blacklist-permission.commands', not imported")
             .noneMatch(w -> w.startsWith("blacklist-off: no equivalent"))
             .noneMatch(w -> w.contains("no equivalent for 'options.permission.whitelist-permission.commands'"));
+    }
+
+    @Test
+    void namesEachWrittenMessageWhosePrefixIsRemoved() throws Exception {
+        writeVoucher("Gated", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                message: [ '{prefix}&aYou opened it.', '&7Enjoy' ]
+                whitelist-worlds:
+                  toggle: true
+                  message: '{prefix}Wrong world.'
+                  worlds: [ 'world' ]
+                required-placeholders-message: 'Not eligible.'
+                required-placeholders:
+                  one:
+                    placeholder: '%player_level%'
+                    value: '30'
+                permission:
+                  whitelist-permission:
+                    toggle: true
+                    message: '{prefix}You have it.'
+                    node: 'vouchers.use'
+            """);
+        writeVoucher("Plain", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                message: '&aYou opened it.'
+                required-placeholders-message: '{prefix}Not eligible.'
+            """);
+        writeVoucher("Placeholders", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                required-placeholders-message: '{prefix}Not eligible.'
+                required-placeholders:
+                  one:
+                    placeholder: '%player_level%'
+                    value: '30'
+            """);
+        writeCode("Gift", """
+            voucher-code:
+              code: 'GIFT'
+              commands: [ 'say hi' ]
+              options:
+                enabled: true
+                message: [ '{prefix}&aCode {arg}!', '&7Enjoy' ]
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher gated = importedVoucher("gated");
+        assertThat(gated.rewards()).extracting(reward -> reward.payload())
+            .contains("<green>You opened it.<newline><gray>Enjoy");
+        assertThat(gated.conditionMaps().getFirst()).containsEntry("deny", "Wrong world.");
+        String removed = " {prefix}, which CrazyVouchers fills with its prefix, while the import removes it, so the";
+        assertThat(result.warnings()).filteredOn(w -> w.contains(removed)).containsExactly(
+            "gated: options.message and options.whitelist-worlds.message hold" + removed
+                + " messages show without the prefix",
+            "placeholders: options.required-placeholders-message holds" + removed + " message shows without the prefix",
+            "gift: options.message holds" + removed + " message shows without the prefix");
+    }
+
+    @Test
+    void readsEachRequiredPlaceholderWhoseKeyHoldsADotAsOneEntry() throws Exception {
+        writeVoucher("Gated", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                required-placeholders-message: 'Not eligible.'
+                required-placeholders:
+                  vip.rank:
+                    placeholder: '%vault_rank%'
+                    value: 'vip'
+                  1.5:
+                    placeholder: '%player_level%'
+                    value: '30'
+                  '2':
+                    placeholder: '%player_world%'
+                    value: 'world'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("gated");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.conditionMaps())
+            .extracting(c -> c.get("type") + " " + c.get("placeholder") + " " + c.get("operator") + " " + c.get("value")
+                + " / " + c.get("deny"))
+            .containsExactly("papi %vault_rank% equals vip / Not eligible.",
+                "papi %player_level% equals 30 / Not eligible.", "papi %player_world% equals world / Not eligible.");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).noneMatch(w -> w.startsWith("gated:"));
+    }
+
+    @Test
+    void checksEachRequiredPlaceholderOnlyForTheValueOfItsLastEntry() throws Exception {
+        writeVoucher("Gated", """
+            voucher:
+              item: 'paper'
+              commands: [ 'give {player} diamond 1' ]
+              options:
+                required-placeholders-message: 'Not eligible.'
+                required-placeholders:
+                  vip.rank:
+                    placeholder: '%vault_rank%'
+                    value: 'vip'
+                  level:
+                    placeholder: '%player_level%'
+                    value: '30'
+                  again:
+                    placeholder: '%vault_rank%'
+                    value: 'gold'
+                  vip.gold:
+                    placeholder: '%vault_rank%'
+                    value: 'gold'
+                  world:
+                    placeholder: '%player_world%'
+                    value: 'world'
+                  world.again:
+                    placeholder: '%player_world%'
+                    value: 'world'
+            """);
+        MigrationReport result = importer(new VoucherRegistry()).migrate();
+
+        Voucher voucher = importedVoucher("gated");
+        assertThat(voucher.enabled()).isTrue();
+        assertThat(voucher.conditionMaps())
+            .extracting(c -> c.get("type") + " " + c.get("placeholder") + " " + c.get("operator") + " "
+                + c.get("value"))
+            .containsExactly("papi %vault_rank% equals gold", "papi %player_level% equals 30",
+                "papi %player_world% equals world");
+        assertThat(heldLines(result)).isEmpty();
+        assertThat(result.warnings()).filteredOn(w -> w.startsWith("gated:")).containsExactly("gated:"
+            + " options.required-placeholders entry 'vip.rank' is not imported, since the later entry 'vip.gold' also"
+            + " checks %vault_rank%, and CrazyVouchers checks a placeholder only for the value of the last entry that"
+            + " names it");
     }
 
     @Test

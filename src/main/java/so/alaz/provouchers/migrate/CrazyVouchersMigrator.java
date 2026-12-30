@@ -376,12 +376,19 @@ public final class CrazyVouchersMigrator implements Migrator {
     private record UnreadKey(String section, String key) {
     }
 
+    /** Writes an imported definition to its file. */
+    @FunctionalInterface
+    interface Saver {
+        void save(YamlConfiguration out, File target) throws IOException;
+    }
+
     private final File sourceDir;
     private final File vouchersDir;
     private final File codesDir;
     private final VoucherRegistry registry;
     private final Supplier<? extends Collection<String>> worlds;
     private final Predicate<String> pluginEnabled;
+    private final Saver saver;
 
     /**
      * @param dataFolder    the ProVouchers data folder, whose sibling {@code CrazyVouchers} folder is the source
@@ -391,12 +398,22 @@ public final class CrazyVouchersMigrator implements Migrator {
      */
     public CrazyVouchersMigrator(File dataFolder, VoucherRegistry registry,
                                  Supplier<? extends Collection<String>> worlds, Predicate<String> pluginEnabled) {
+        this(dataFolder, registry, worlds, pluginEnabled, YamlConfiguration::save);
+    }
+
+    /**
+     * As {@link #CrazyVouchersMigrator(File, VoucherRegistry, Supplier, Predicate)}, writing each file with
+     * {@code saver}.
+     */
+    CrazyVouchersMigrator(File dataFolder, VoucherRegistry registry, Supplier<? extends Collection<String>> worlds,
+                          Predicate<String> pluginEnabled, Saver saver) {
         this.sourceDir = new File(dataFolder.getParentFile(), "CrazyVouchers");
         this.vouchersDir = new File(dataFolder, "vouchers");
         this.codesDir = new File(dataFolder, "codes");
         this.registry = registry;
         this.worlds = worlds;
         this.pluginEnabled = pluginEnabled;
+        this.saver = saver;
     }
 
     @Override
@@ -500,7 +517,9 @@ public final class CrazyVouchersMigrator implements Migrator {
      * The definitions of the layout CrazyVouchers loads. Each file that cannot be read, is empty or has no root
      * section, each file of a folder whose name ends in {@code .yml} in another case, and each entry of a single file
      * whose value is not null and that is not a section or that {@link #read} leaves out, adds a line to
-     * {@code skipped}. Each file that cannot be read is also added to {@code unreadable}, named as in its line.
+     * {@code skipped}. Each file that cannot be read is also added to {@code unreadable}, named as in its line. The
+     * entries of a single file are its keys kept whole, as CrazyVouchers reads them, so an entry whose name holds a
+     * dot, such as {@code vip.rank}, is one definition, and each entry is read from its own keys alone.
      */
     private List<Definition> readActive(Layout layout, boolean singleFile, List<String> skipped,
                                         List<String> unreadable) {
@@ -511,21 +530,25 @@ public final class CrazyVouchersMigrator implements Migrator {
             ConfigurationSection root =
                 file.isFile() ? root(file, layout.file(), layout.fileRoot(), skipped, unreadable, unread) : null;
             if (root != null) {
-                ConfigurationSection wholeRoot = keysWhole(file, layout.fileRoot());
+                List<UnreadKey> unreadWhole = new ArrayList<>();
+                ConfigurationSection wholeRoot = keysWhole(file, layout.fileRoot(), unreadWhole);
                 for (UnreadKey key : unread) {
                     if (key.section().equals(root.getCurrentPath())) {
                         skipped.add(layout.file() + " entry '" + key.key() + "': not imported, since " + UNREAD_KEY);
                     }
                 }
-                for (String name : root.getKeys(false)) {
+                for (String name : (wholeRoot == null ? root : wholeRoot).getKeys(false)) {
                     String source = layout.file() + " entry '" + name + "'";
-                    ConfigurationSection section = root.getConfigurationSection(name);
+                    ConfigurationSection whole = wholeRoot == null ? null : wholeRoot.getConfigurationSection(name);
+                    // The split read merges entries whose names are the same up to a dot, such as vip and vip.options.
+                    ConfigurationSection section = wholeRoot == null
+                        ? root.getConfigurationSection(name)
+                        : whole == null ? null : splitAtDots(whole, root.getCurrentPath() + "." + name);
                     if (section == null) {
                         skipped.add(source + ": not imported, since it is not a section");
                     } else {
-                        ConfigurationSection whole = wholeRoot == null ? null : wholeRoot.getConfigurationSection(name);
-                        entries.add(new Definition(sanitizeId(name), source, section,
-                            whole == null ? section : whole, unreadIn(section, unread)));
+                        entries.add(new Definition(sanitizeId(name), source, section, whole == null ? section : whole,
+                            whole == null ? unreadIn(section, unread, '.') : unreadIn(whole, unreadWhole, WHOLE_KEYS)));
                     }
                 }
             }
@@ -538,7 +561,7 @@ public final class CrazyVouchersMigrator implements Migrator {
                 if (section != null) {
                     ConfigurationSection whole = keysWhole(file, layout.folderRoot());
                     entries.add(new Definition(sanitizeId(baseName(file)), source, section,
-                        whole == null ? section : whole, unreadIn(section, unread)));
+                        whole == null ? section : whole, unreadIn(section, unread, '.')));
                 }
             }
             for (File file : otherCaseYamlFiles(folder)) {
@@ -553,7 +576,8 @@ public final class CrazyVouchersMigrator implements Migrator {
      * Adds a line to {@code skipped} for each definition of the layout CrazyVouchers does not load, or, when
      * {@code config.yml} could not be read or its {@code settings.file-system} is neither {@code SINGLE} nor
      * {@code MULTIPLE}, of the layout the import did not read. A file of that layout that cannot be read gets one
-     * line in place of a line for each of its definitions.
+     * line in place of a line for each of its definitions. The definitions of a single file are its keys kept whole,
+     * as in {@link #readActive}.
      */
     private void listInactive(Layout layout, Context context, List<String> skipped) {
         boolean singleFile = context.singleFile();
@@ -591,7 +615,8 @@ public final class CrazyVouchersMigrator implements Migrator {
             skipped.add(layout.file() + reason);
             return;
         }
-        for (String name : root.getKeys(false)) {
+        ConfigurationSection wholeRoot = keysWhole(file, layout.fileRoot());
+        for (String name : (wholeRoot == null ? root : wholeRoot).getKeys(false)) {
             skipped.add(layout.kind() + " " + sanitizeId(name) + ": " + layout.file() + reason);
         }
         for (UnreadKey key : unread) {
@@ -816,14 +841,16 @@ public final class CrazyVouchersMigrator implements Migrator {
 
     /**
      * A hold reason for each key of {@code unread} inside {@code section}, naming the key and the section it is in
-     * relative to {@code section}, for a {@code section} and {@code unread} of a read that splits keys at dots.
+     * relative to {@code section}, its parts joined by dots, for a {@code section} and {@code unread} of one read
+     * whose path separator is {@code separator}.
      */
-    private static List<String> unreadIn(ConfigurationSection section, List<UnreadKey> unread) {
+    private static List<String> unreadIn(ConfigurationSection section, List<UnreadKey> unread, char separator) {
         String path = section.getCurrentPath();
         List<String> reasons = new ArrayList<>();
         for (UnreadKey key : unread) {
-            if (key.section().equals(path) || key.section().startsWith(path + ".")) {
-                String under = key.section().equals(path) ? "" : " under " + key.section().substring(path.length() + 1);
+            if (key.section().equals(path) || key.section().startsWith(path + separator)) {
+                String under = key.section().equals(path) ? ""
+                    : " under " + key.section().substring(path.length() + 1).replace(separator, '.');
                 reasons.add("the key '" + key.key() + "'" + under + " is not imported, since " + UNREAD_KEY);
             }
         }
@@ -837,10 +864,41 @@ public final class CrazyVouchersMigrator implements Migrator {
      */
     @Nullable
     private static ConfigurationSection keysWhole(File file, String key) {
+        return keysWhole(file, key, new ArrayList<>());
+    }
+
+    /**
+     * As {@link #keysWhole(File, String)}, adding each key the read leaves out whose value is not null to
+     * {@code unread}, with the path of its section joined by {@link #WHOLE_KEYS}.
+     */
+    @Nullable
+    private static ConfigurationSection keysWhole(File file, String key, List<UnreadKey> unread) {
         try {
-            return read(file, WHOLE_KEYS, new ArrayList<>()).getConfigurationSection(key);
+            return read(file, WHOLE_KEYS, unread).getConfigurationSection(key);
         } catch (IOException | InvalidConfigurationException ex) {
             return null;
+        }
+    }
+
+    /**
+     * {@code whole}, a section read with each key kept whole, as a read that splits keys at dots reads its keys, as the
+     * section at {@code path} of a configuration of its own.
+     */
+    private static ConfigurationSection splitAtDots(ConfigurationSection whole, String path) {
+        ConfigurationSection section = new YamlConfiguration().createSection(path);
+        putSplitAtDots(whole, section);
+        return section;
+    }
+
+    /** Puts each key of {@code whole} in {@code section} in order, as {@link #fill} puts each key of a file. */
+    private static void putSplitAtDots(ConfigurationSection whole, ConfigurationSection section) {
+        for (String key : whole.getKeys(false)) {
+            Object value = whole.get(key);
+            if (value instanceof ConfigurationSection child) {
+                putSplitAtDots(child, section.createSection(key));
+            } else {
+                section.set(key, value);
+            }
         }
     }
 
@@ -1014,13 +1072,14 @@ public final class CrazyVouchersMigrator implements Migrator {
         if (unrecorded) {
             warnings.add(unrecordedLimiterLine(id, out));
         }
-        List<Map<String, Object>> conditions = buildConditions(v, context, warnings, holds, id, false);
+        List<Map<String, Object>> conditions = buildConditions(v, whole, context, warnings, holds, id, false);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
 
         reportUnmapped(v, warnings, id, VOUCHER_HANDLED);
         warnUnfilledTokens(out, warnings, id, text.filledInCommands());
+        warnRemovedPrefix(v, conditions, warnings, id);
         if (out.containsKey("has-argument")) {
             holds.add("has-argument is true, and a voucher given with /voucher give has no argument, so %arg%"
                 + " is empty when it is redeemed");
@@ -1702,13 +1761,14 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         applyLimiter(c, out, holds, warnings, id, true, false);
         convertEffects(c, out, rewards, warnings, holds, id, "code");
-        List<Map<String, Object>> conditions = buildConditions(c, context, warnings, holds, id, true);
+        List<Map<String, Object>> conditions = buildConditions(c, whole, context, warnings, holds, id, true);
         if (!conditions.isEmpty()) {
             out.put("conditions", conditions);
         }
 
         reportUnmapped(c, warnings, id, CODE_HANDLED);
         warnUnfilledTokens(out, warnings, id, text.filledInCommands());
+        warnRemovedPrefix(c, conditions, warnings, id);
         holdWithoutRewards(out, holds);
         return out;
     }
@@ -1762,10 +1822,12 @@ public final class CrazyVouchersMigrator implements Migrator {
      * {@code random-commands} is read from {@code whole}, the definition read with each key kept whole, so an entry
      * whose key holds a dot, such as {@code tier.gold}, is one entry, as in CrazyVouchers, which reads only
      * {@code weight} and {@code commands} from an entry.
-     * Converted {@code chance-commands} add a reason to {@code holds}. A {@code random-commands} list, which
-     * CrazyVouchers never runs, and a command of a written entry that starts with a number, which CrazyVouchers runs
-     * as part of the command, each add a line to {@code warnings}. Each set's command lines are converted after the
-     * guaranteed commands and before the later lines of the same set, the order CrazyVouchers runs them in.
+     * Converted {@code chance-commands} add a reason to {@code holds}. A {@code chance-commands} line whose chance is
+     * 0 or below, which no weight of a set can express, is not written and adds a reason of its own. A
+     * {@code random-commands} list, which CrazyVouchers never runs, and a command of a written entry that starts
+     * with a number, which CrazyVouchers runs as part of the command, each add a line to {@code warnings}. Each
+     * set's command lines are converted after the guaranteed commands and before the later lines of the same set,
+     * the order CrazyVouchers runs them in.
      */
     private static List<Map<String, Object>> convertRandomRewards(ConfigurationSection v, ConfigurationSection whole,
                                                                   List<String> rewards, RewardText text,
@@ -1778,7 +1840,10 @@ public final class CrazyVouchersMigrator implements Migrator {
             String[] parts = line.trim().split("\\s+", 2);
             OptionalInt chance = parts.length == 2 ? tryInt(parts[0]) : OptionalInt.empty();
             text.resume(guaranteed);
-            if (chance.isPresent()) {
+            if (chance.isPresent() && chance.getAsInt() <= 0) {
+                holds.add("the chance-commands line '" + line.trim() + "' has chance " + chance.getAsInt()
+                    + ", which is not above 0, so it is not written");
+            } else if (chance.isPresent()) {
                 sets.add(rewardSet(chance.getAsInt(), List.of("command: " + text.command(parts[1]))));
             } else if (!line.isBlank()) {
                 sets.add(rewardSet(1.0, List.of("command: " + text.command(line.trim()))));
@@ -2266,10 +2331,14 @@ public final class CrazyVouchersMigrator implements Migrator {
      * whitelist that is on with nothing read from it, on a code, a permission whitelist that lists a blank
      * permission, and on a voucher, a permission whitelist with two or more nodes or both permission lists on. A world condition names each world as it is loaded on the
      * server, since CrazyVouchers compares world names ignoring case and the condition compares them exactly.
+     * The required placeholders are read from {@code whole}, the definition read with each key kept whole, so an
+     * entry whose key holds a dot, such as {@code vip.rank}, is one entry, as in CrazyVouchers. Each placeholder gets
+     * one condition, for the value of the last entry that names it, the one CrazyVouchers checks, and a line naming
+     * the earlier entries for it with another value is added to {@code warnings}.
      */
-    private static List<Map<String, Object>> buildConditions(ConfigurationSection v, Context context,
-                                                             List<String> warnings, List<String> holds, String id,
-                                                             boolean code) {
+    private static List<Map<String, Object>> buildConditions(ConfigurationSection v, ConfigurationSection whole,
+                                                             Context context, List<String> warnings,
+                                                             List<String> holds, String id, boolean code) {
         List<Map<String, Object>> conditions = new ArrayList<>();
         if (isOn(v, "options.whitelist-worlds.toggle")) {
             List<String> worlds = nonBlank(stringList(v, "options.whitelist-worlds.worlds"));
@@ -2339,9 +2408,9 @@ public final class CrazyVouchersMigrator implements Migrator {
             }
             return conditions;
         }
-        ConfigurationSection required = v.getConfigurationSection("options.required-placeholders");
-        if (required != null) {
+        if (at(whole, "options.required-placeholders") instanceof ConfigurationSection required) {
             String message = message(v, "options.required-placeholders-message");
+            Map<String, List<Map.Entry<String, String>>> checks = new LinkedHashMap<>();
             for (String key : required.getKeys(false)) {
                 ConfigurationSection entry = required.getConfigurationSection(key);
                 if (entry == null) {
@@ -2352,11 +2421,24 @@ public final class CrazyVouchersMigrator implements Migrator {
                 if (placeholder.isBlank() || value.isBlank()) {
                     continue;
                 }
+                checks.computeIfAbsent(placeholder, unused -> new ArrayList<>()).add(Map.entry(key, value));
+            }
+            checks.forEach((placeholder, entries) -> {
+                Map.Entry<String, String> last = entries.getLast();
                 Map<String, Object> condition = condition("papi", "placeholder", placeholder, message);
                 condition.put("operator", "equals");
-                condition.put("value", value);
+                condition.put("value", last.getValue());
                 conditions.add(condition);
-            }
+                List<String> dropped = entries.stream().filter(entry -> !entry.getValue().equals(last.getValue()))
+                    .map(entry -> "'" + entry.getKey() + "'").toList();
+                if (!dropped.isEmpty()) {
+                    boolean one = dropped.size() == 1;
+                    warnings.add(id + ": options.required-placeholders " + (one ? "entry " : "entries ")
+                        + listed(dropped) + (one ? " is" : " are") + " not imported, since the later entry '"
+                        + last.getKey() + "' also checks " + placeholder + ", and CrazyVouchers checks a placeholder"
+                        + " only for the value of the last entry that names it");
+                }
+            });
         }
         return conditions;
     }
@@ -3347,6 +3429,40 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
     }
 
+    /**
+     * Adds one line to {@code warnings} naming each CrazyVouchers message that holds {@code {prefix}} and is written
+     * without it: {@code options.message}, written as the {@code message} reward, and
+     * {@code options.whitelist-worlds.message} and {@code options.required-placeholders-message}, written as the
+     * {@code deny} text of the {@code world} and {@code papi} conditions of {@code conditions}. CrazyVouchers fills
+     * {@code {prefix}} in each of them with its prefix.
+     */
+    private static void warnRemovedPrefix(ConfigurationSection v, List<Map<String, Object>> conditions,
+                                          List<String> warnings, String id) {
+        Set<String> written = new LinkedHashSet<>();
+        if (message(v, "options.message") != null) {
+            written.add("options.message");
+        }
+        for (Map<String, Object> condition : conditions) {
+            String path = switch (String.valueOf(condition.get("type"))) {
+                case "world" -> "options.whitelist-worlds.message";
+                case "papi" -> "options.required-placeholders-message";
+                default -> null;
+            };
+            if (path != null && condition.containsKey("deny")) {
+                written.add(path);
+            }
+        }
+        List<String> prefixed = written.stream()
+            .filter(path -> stringList(v, path).stream().anyMatch(line -> line.contains("{prefix}")))
+            .toList();
+        if (!prefixed.isEmpty()) {
+            boolean one = prefixed.size() == 1;
+            warnings.add(id + ": " + listed(prefixed) + (one ? " holds" : " hold") + " {prefix}, which CrazyVouchers"
+                + " fills with its prefix, while the import removes it, so the message" + (one ? " shows" : "s show")
+                + " without the prefix");
+        }
+    }
+
     /** Every text in {@code value}, a converted value or a collection or map of them, in order. */
     private static List<String> texts(@Nullable Object value) {
         return switch (value) {
@@ -3672,8 +3788,9 @@ public final class CrazyVouchersMigrator implements Migrator {
     }
 
     /**
-     * Saves {@code data} to {@code target} and adds the definition to {@code imported}, or to {@code skipped} when the
-     * file cannot be written. Returns whether it was saved.
+     * Saves {@code data} to {@code target}, where no file is, and adds the definition to {@code imported}, or to
+     * {@code skipped} when the file cannot be written, after deleting the part of it that was written, so that no
+     * partial definition loads. Returns whether it was saved.
      */
     private boolean write(File target, Map<String, Object> data, String id,
                           List<String> imported, List<String> skipped, String kind) {
@@ -3686,10 +3803,13 @@ public final class CrazyVouchersMigrator implements Migrator {
         }
         try {
             target.getParentFile().mkdirs();
-            out.save(target);
+            saver.save(out, target);
             imported.add(kind + " " + id);
             return true;
         } catch (IOException ex) {
+            if (target.isFile()) {
+                target.delete();
+            }
             skipped.add(kind + " " + id + ": could not write file (" + ex.getMessage() + ")");
             return false;
         }
