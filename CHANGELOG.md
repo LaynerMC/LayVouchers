@@ -6,262 +6,7 @@ All notable changes to ProVouchers are documented here. This project follows
 
 ## [Unreleased]
 
-### Changed
-- `/voucher import crazyvouchers` imports a voucher or code that ProVouchers cannot match
-  exactly with `enabled: false` as the first key of its file, so it loads but refuses every
-  redeem and Stash claim until you review it. The import prints one line starting with
-  `held for review:` for each reason, naming the voucher or code. Fix what the line names,
-  set `enabled: true` and run `/voucher reload <id>`. A definition is held when it has:
-  - a `blacklist-permission` that is on;
-  - on a voucher, a `whitelist-permission` with two or more permissions, since CrazyVouchers
-    accepts any one of them, or both permission lists on. A voucher whitelist with one
-    permission, and a code whitelist with one or more, still import enabled, since
-    CrazyVouchers requires every permission listed on a code;
-  - on a code, a `whitelist-permission` that is on and lists a blank permission, which
-    CrazyVouchers requires like the others, so it refused every player who is not an operator
-    and has no `crazyvouchers.bypass`;
-  - on a code, a `whitelist-worlds` that is on. CrazyVouchers refuses the code inside the
-    listed worlds, so the import writes no `world` condition for it;
-  - a `whitelist-permission` or `whitelist-worlds` that is on but lists nothing the import
-    could read, or that runs `commands` when CrazyVouchers checks it;
-  - an `items` map while `root.use-different-items-layout` is off in
-    `plugins/CrazyVouchers/config.yml`, since CrazyVouchers then fails to load the voucher or
-    code;
-  - `has-argument: true`, or `{arg}` or `%arg%` in any converted line of a voucher;
-  - on a code, no `code` value, or a blank one;
-  - `chance-commands`, which are converted but which CrazyVouchers 6.0.2 never runs;
-  - a `random-commands` entry with no commands that is not written, while another entry of
-    the same kind, weighted or without a weight, has commands, so the line names its key and
-    weight. A weighted entry is not held for this when two or more entries without a weight
-    have commands, since it is then paired with each of them, or when the weights add up to
-    infinity, since CrazyVouchers then draws only the last weighted entry;
-  - a `random-commands` entry with a weight of `.nan`, or, on a code, of 0 or below other
-    than -1, which CrazyVouchers never draws, so the entry is not written;
-  - `random-commands` with two or more entries without a weight that, with the weighted
-    entries, make more than 100 pairs, which would take more than 100 `random-rewards` sets,
-    so it is not written;
-  - a command whose `{random}:min-max` starts with another one that the same command or an
-    earlier command of the redeem draws, such as `{random}:1-100` after `{random}:1-10`,
-    since CrazyVouchers can write the shorter one's number over the start of the longer one;
-  - a command that holds `{random:min-max}` or `%random:min-max%`, which CrazyVouchers leaves
-    as written, while ProVouchers draws a number for it. On a code this includes one that
-    `{arg}` forms once it is written as the code, such as `{random:1-{arg}}`;
-  - a command that holds `%player%`, or on a code `%arg%`, which CrazyVouchers leaves as
-    written, while ProVouchers fills `%player%` with the player's name and `%arg%` with
-    nothing;
-  - a command that holds a PlaceholderAPI placeholder with parameters, such as
-    `%player_name%`, which CrazyVouchers fills through PlaceholderAPI when that is
-    installed, while ProVouchers runs a command without PlaceholderAPI;
-  - a command that holds `{world}`, `{x}`, `{y}`, `{z}` or `{prefix}`, which CrazyVouchers
-    fills in every command it runs, or, on a voucher whose `whitelist-permission` is on and
-    lists a permission and whose `blacklist-permission` is off, `{permission}`, which
-    CrazyVouchers fills with the permission that let the player through. ProVouchers leaves
-    them as written;
-  - a `limiter` that is on with the older `limit` key and no `amount`, or with an `amount` of
-    0 or below, or none. CrazyVouchers refused a code with a negative `amount` to every
-    player, operators included, let a voucher with one be redeemed once on the whole server,
-    and with an `amount` of 0 limited only the first player who redeemed it, to one redeem. A
-    voucher is not held for this while `settings.dupe-protection.enabled` is on, since
-    CrazyVouchers then never applied its limiter;
-  - an `item`, an `Item:` of an `items` line, the `material` of a keyed `items` entry or a
-    `sound` that CrazyVouchers 6.0.2 fails on: one with a namespace, such as
-    `minecraft:diamond`, or with a character other than `a-z`, `0-9`, `/`, `.`, `_` and `-`,
-    which for a `material` and a `sound` includes an uppercase letter, such as the
-    `BLOCK_AMETHYST_CLUSTER_STEP` of the bundled CrazyVouchers example. It also fails on a
-    blank `item`, on `paper#` with nothing after the `#` and on `#5` with nothing before it.
-    A voucher or code with any of these does not load in CrazyVouchers, while an `items`
-    line gives a red terracotta named ERROR in place of its item;
-  - an `items` line that gives that ERROR item for another reason: a `Damage` below -1, a
-    `Trim` with no `!`, a trim key or enchantment name with such a character, which includes
-    the part of a `Name` or `Lore` after a comma and a space, a level outside 1 to 255 on an
-    enchantment of Minecraft, or, on a banner or shield, a pattern key with such a character;
-  - a voucher `player` while its `item` is not `player_head`, or one with a space or a
-    character outside ASCII, a voucher `components.item-model` that is not a valid key, such
-    as `MyPack:wand`, a voucher `display-trim` key or `components.hide-tooltip-advanced` id
-    with such a character, which includes a namespace, such as `minecraft:enchantments`, or
-    a voucher `display-damage` below -1. The same goes in a keyed `items` entry for
-    `settings.player`, for an `item-model` that is not a valid key, an enchantment, trim,
-    banner pattern or `hide-tooltip-advanced` key with such a character, a potion effect
-    key with one, an uppercase letter included, such as `SPEED`, a level outside 1 to 255
-    on an enchantment of Minecraft or of another namespace, `settings.patterns` on an item
-    that is not a banner or shield, `settings.potions` on an item that is not a potion or
-    tipped arrow, and a `settings.damage` below -1. On a voucher and in a keyed `items`
-    entry, the same goes for a `settings.color` or `settings.rgb` of three parts that are
-    not whole numbers of 0 to 255 with no space, such as `10, 20, 30`, on a leather item,
-    potion or tipped arrow, or on an item read from `data` or from a plugin, which can be
-    one. CrazyVouchers fails to load the voucher or code on each of these;
-  - an `items` entry of a craftengine or hmcwraps item, such as `craftengine@chair`, which
-    ProVouchers cannot give, so the import gives the vanilla item of that id, or a stone, in
-    its place, or a keyed `items` entry with `settings.potions`, whose effects ProVouchers
-    cannot give, or with a `settings.color` or `settings.rgb` on an item read from `data` or
-    from Nexo, Oraxen or ItemsAdder, since CrazyVouchers then drops the potion type, effects
-    and custom potion name of a potion or tipped arrow (and its color, for a value it reads
-    as no color, such as `1,2`), while ProVouchers keeps them. An `items` entry whose id is
-    not a vanilla item is held the same way while CraftEngine or HMCWraps is the first of
-    CraftEngine, ItemsAdder, Oraxen, Nexo and HMCWraps that is enabled, since Fusion then
-    reads the id as an item of that plugin;
-  - an `items` line whose item ends as a vanilla `Item:` that comes after an `Item:` of a
-    custom-item plugin, with every `Item:` between them a vanilla item, `stone` included, or
-    blank, such as `Item:nexo@ruby_sword, Item:diamond_sword`, since CrazyVouchers then
-    gives the vanilla item with the name, model, plugin data and other components of the
-    plugin item while that plugin has it, which ProVouchers cannot give;
-  - an `items` entry of an `enchanted_book` with enchantments, which CrazyVouchers gives as
-    stored enchantments that an anvil applies, while ProVouchers gives them to the book
-    itself;
-  - an `items` entry that glows with no enchantment and can be damaged, such as a glowing
-    `diamond_sword`, since ProVouchers makes the glow from a hidden Unbreaking I, which
-    makes it wear more slowly, or on an unbreakable one keeps each enchantment an anvil
-    gives it later out of its tooltip, while CrazyVouchers gives only the glint. On any
-    other item the import prints a line for that glow;
-  - a key that is empty or ends in a dot and has a value, such as `''` or `.`, which the
-    import cannot read, so the voucher or code imports without it;
-  - no rewards at all.
-
-  A held code that is also disabled in CrazyVouchers gets one more line that says so: leave
-  it disabled.
-- The import still skips a voucher or code whose id, or whose code, ProVouchers already has,
-  so vouchers and codes imported before 1.9.1 keep what that import wrote. To import them
-  again with these checks, move their files out of `plugins/ProVouchers/vouchers` and
-  `plugins/ProVouchers/codes`, run `/voucher reload` so ProVouchers unloads them, run
-  `/voucher import crazyvouchers`, then copy back any edits you had made.
-- `/voucher import crazyvouchers` imports only the layout that CrazyVouchers loads, which
-  `settings.file-system` in `plugins/CrazyVouchers/config.yml` selects: the `vouchers` and
-  `codes` folders for `MULTIPLE`, the default, or `vouchers.yml` and `codes.yml` for
-  `SINGLE`. It used to import both, including files CrazyVouchers was not loading. Each
-  voucher and code of the other layout, or its whole file when the import cannot read it,
-  is listed as skipped. In the folders, only files whose names end in `.yml` in lowercase
-  are imported, as CrazyVouchers loads only those, and a file such as `Vip.YML` is listed
-  as skipped.
-- The import ends with three lines about what no import carries over. CrazyVouchers use
-  counts, offline deliveries and the voucher items it gave out stay behind, so a code already
-  used up in CrazyVouchers can be redeemed again until you disable it or lower its
-  `max-uses`. `crazyvouchers.redeem` is for operators only by default, while
-  `provouchers.redeem`, which `/voucher redeem` needs, is given to every player. CrazyVouchers
-  let operators skip permission and world checks, while ProVouchers conditions apply to
-  operators too, so test imported vouchers and codes as a player who is not an operator.
-- The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
-  `plugins/CrazyVouchers` folder, including a run that imports nothing. The
-  `definitions_imported` metric counts the vouchers and codes those runs write, and
-  `definitions_held` counts those of them written with `enabled: false` for review, once for
-  each voucher or code however many `held for review:` lines name it. A voucher or code the
-  import skips counts in neither. The metrics count runs and definitions, never an id.
-
-### Fixed
-- `/voucher import crazyvouchers` reads the `toggle` of `whitelist-worlds`,
-  `whitelist-permission`, `blacklist-permission`, `limiter`, `cooldown`, `sound` and
-  `firework`, and `has-argument`, `two-step-authentication`, `components.hide-tooltip` and a
-  code's `case-sensitive`, as CrazyVouchers does. A value such as `1`, `'true'` or `'yes'`
-  was read as off, so the gate, limit, argument or effect it turns on was not imported.
-- The import writes limits as CrazyVouchers applies them. A code whose `limiter` is off
-  imports with `max-uses: 1`, since CrazyVouchers lets it be redeemed once on the whole
-  server; it used to import with no limit for the server, so every player could redeem it
-  once. A `limiter` that is on, on a voucher or a code, imports its `amount` as
-  `uses-per-player` with no `max-uses`, the limit for each player that the setting
-  describes, and the import prints a line saying so. CrazyVouchers 6.0.2 counts the redeems
-  of only the first player who redeems, so this import is stricter than CrazyVouchers there.
-  It used to become `max-uses`, a limit for the whole server, and the older `limit` key was
-  read before `amount`; only `amount` is read now. While `settings.dupe-protection.enabled`
-  is on, CrazyVouchers records no redeem of a voucher whose `limiter` is on, so neither that
-  limiter nor the voucher's `cooldown` applied there. The import still writes both, and
-  prints a line saying so.
-- An imported code is disabled unless its `options.enabled` is on, as in CrazyVouchers, which
-  refuses a code without the key or with `'false'`. Such a code used to import enabled.
-- `options.two-factor` imports. While its `toggle` is on, the voucher gets
-  `two-step-authentication: true`, and the lines of its `message` become one
-  `two-step-authentication-message`, which keeps `{prefix}`. The older
-  `options.two-step-authentication` still decides when it is set. The block used to be
-  reported as having no equivalent.
-- A single text where CrazyVouchers reads a list, such as `permissions: 'vouchers.vip'` or
-  `worlds: 'world'`, imports as a list of one in permissions, worlds, commands, lore,
-  sounds, `items` and `random-commands` entries. It used to be dropped, which removed a
-  permission or world gate.
-- A quoted whole number, such as `interval: '30'` in a voucher's `cooldown` or `amount: '3'`
-  in a `limiter`, imports as that number, as in CrazyVouchers. The cooldown used to import as
-  5 seconds, and the limiter as having no limit. A whole number under a key of its own, such
-  as a `display-damage`, the `amount` of a keyed `items` entry or an enchantment level, is
-  read as CrazyVouchers reads one: a whole decimal gives its value without the sign, so
-  `-2.0` gives 2, and any other decimal, such as `2.5`, a quoted number with a space, such as
-  `' 30'`, or a number outside -2147483648 to 2147483647 gives the default of that key. A
-  decimal used to lose what follows the point and keep its sign.
-- A voucher's `whitelist-worlds` names each world as the server's loaded world is named,
-  since CrazyVouchers ignored case and a `world` condition does not. A world that matches no
-  loaded world prints a line.
-- With `settings.dupe-protection.enabled` on in `plugins/CrazyVouchers/config.yml`, a voucher
-  imports with `stackable: false`, unless its `override-anti-dupe` is on.
-- The `message` of a `whitelist-permission` is no longer written as the `deny` text of its
-  conditions, and the import prints a line instead. On a voucher, CrazyVouchers sends it to a
-  player who has the permission, and on a code it never sends it. The `message` of a
-  voucher's `whitelist-worlds` is still the `deny` text.
-- A code's `required-placeholders` are not imported, and the import prints a line, since
-  CrazyVouchers never checks them on a code. They used to become `papi` conditions.
-- The import prints a line for a voucher `cooldown` while its `limiter` is off, since
-  CrazyVouchers checks the cooldown only while the limiter is on; for the `commands` of a
-  `blacklist-permission` that is on; for each file that is empty, cannot be read as YAML or
-  has no `voucher:`, `voucher-code:`, `vouchers:` or `voucher-codes:` section; and for two
-  files or entries whose names become the same id, naming both. These used to be skipped
-  without a line, and a second file with a shared id was reported as an id ProVouchers
-  already had.
-- `/voucher import crazyvouchers` writes `{random}:min-max` in a command as
-  `%random:min-(max-1)%`, such as `{random}:128-256` as `%random:128-255%`, since
-  CrazyVouchers never draws `max` itself. A token written twice in one command gets one
-  number in both places, as in CrazyVouchers. It used to stay as written, so the command got
-  the text instead of a number. A form CrazyVouchers leaves as written, such as
-  `{random}:0-5`, or `{random}:` in a message or lore, stays as written and the import prints
-  a line naming it. After a token whose min equals its max, such as `{random}:2-2`,
-  CrazyVouchers fills a later token of that command only with the number an earlier command
-  of the same redeem drew for it, and the import writes the same. `/voucher reload` also
-  names each file that still holds `{random}:`, which ProVouchers never fills, outside the
-  `permission` of a `permission` condition, which the condition checks as written.
-- `random-commands` with entries both with and without a `weight` keep the odds of
-  CrazyVouchers, which runs one entry without a weight and one weighted entry on every
-  redeem. With two or more entries without a weight, each `random-rewards` set pairs one of
-  them, listed first, with one weighted entry, whose weight it takes: weights 75 and 25 with
-  two entries without one become four sets weighted 75, 75, 25 and 25. A weighted entry with
-  no commands is paired too, so its sets hold only the entry without a weight. With two or
-  more entries without a weight, these used to be merged into one draw where each entry
-  without a weight had weight 1, so a redeem ran only one entry and the entries without a
-  weight almost never ran.
-- On a voucher, a `random-commands` weight of 0 or below marks an entry without a weight,
-  and on a code a weight of -1 does, as in CrazyVouchers. A quoted weight, such as
-  `weight: '50'`, imports as that number, and a weight that is text but not a number, such
-  as `weight: heavy`, marks an entry without a weight. Each used to be written as a weight
-  ProVouchers refuses, so the file did not load. When the weights add up to infinity, as
-  with `weight: .inf`, CrazyVouchers runs the last weighted entry on every redeem, so the
-  import writes no other weighted entry and prints a line naming that one, which it imports
-  with weight 1 when it has commands.
-- A `random-commands` key with a dot, such as `tier.gold`, imports as one entry, as
-  CrazyVouchers reads it. The import used to read it as a section inside an entry `tier`,
-  so its commands were not imported.
-- A `random-commands` command that starts with a number, such as `70 eco give {player} 100`,
-  imports as written, since CrazyVouchers 6.0.2 runs the number as part of the command, and
-  the import prints a line naming it. The number used to be dropped when the entry had a
-  `weight`, so the command gave a reward it never gave in CrazyVouchers.
-- An imported command keeps its color codes, such as `&a` in
-  `lp user {player} meta setprefix "&a[VIP] "`, as written, since CrazyVouchers runs the
-  command as written. They used to become MiniMessage tags such as `<green>`, which the
-  command then got as text. Messages, names and lore still convert their color codes.
-- A `random-commands` list, the older form that CrazyVouchers 6.0.2 warns about and never
-  runs, prints a line. It used to be dropped without one.
-- A code's `items` import as item rewards, as a voucher's do. They used to be reported as
-  having no equivalent, so the code gave nothing for them.
-- In a code's `commands`, `random-commands` and `options.message`, `{arg}` becomes the code
-  as written, color codes such as `&d` included, as CrazyVouchers fills it. It used to become
-  `%arg%`, which is always empty there. `{arg}` in a code's `whitelist-permission` stays as
-  written, as CrazyVouchers checks it.
-- A message written as a list, in `options.message`, `whitelist-worlds.message` or
-  `options.required-placeholders-message`, imports as its lines joined with `<newline>`, as
-  CrazyVouchers shows them. It used to import as the raw text of the list.
-- The import prints a line for each written line that holds `{world}`, `{x}`, `{y}`, `{z}`,
-  `{prefix}` or `{permission}`, which ProVouchers does not fill, so they stay as written.
-  `{prefix}` in a `two-step-authentication-message` is not named, since ProVouchers fills it
-  there, and neither is a token a command is held for.
-- The import prints a line for an `options.message` that holds `{random:min-max}`,
-  `%random:min-max%` or `%player%`, or on a code `%arg%`, which CrazyVouchers shows as
-  written, while ProVouchers fills them.
-- `/voucher reload` no longer tells you to switch `{player}` or `{arg}` to `%player%` or
-  `%arg%` in the `permission` of a `permission` condition. The condition checks the node
-  exactly as written, with no placeholder filled, so following the advice changed the node
-  it checks.
+### Added
 - `/voucher reload` and the load at startup report two voucher files that define one voucher
   id, through an `id:` key or with ids that differ only in case. Each file not loaded gets
   one error naming the file loaded instead, such as
@@ -279,181 +24,129 @@ All notable changes to ProVouchers are documented here. This project follows
   note from `/voucher reload` that `%arg%` is always empty when a held voucher is redeemed,
   and that only a Stash card given by `/voucher stashgive <player> <id> <amount> <argument>`
   fills it. `has-argument` has no effect on a voucher.
+- `/voucher reload` names each file that holds `{random}:`, the CrazyVouchers random amount,
+  which ProVouchers never fills, such as a file an import before 1.9.1 wrote. It leaves out
+  the `permission` of a `permission` condition, which the condition checks as written.
+- The `imports_run` metric counts each `/voucher import crazyvouchers` run that finds the
+  `plugins/CrazyVouchers` folder, including a run that imports nothing. The
+  `definitions_imported` metric counts the vouchers and codes those runs write, and
+  `definitions_held` counts those of them written with `enabled: false` for review, once for
+  each voucher or code however many `held for review:` lines name it. A voucher or code the
+  import skips counts in neither. The metrics count runs and definitions, never an id.
+
+### Changed
+- `/voucher import crazyvouchers` imports each voucher or code it holds for review with
+  `enabled: false` as the first key of its file, so it loads but refuses every redeem and
+  Stash claim until you review it. For each reason, a line starting with `held for review:`
+  names it. Fix what each line names, set `enabled: true` and run `/voucher reload <id>`. A
+  held code that is also disabled in CrazyVouchers gets one more line that says so: leave it
+  disabled. The import holds a voucher or code with:
+  - an access gate that conditions cannot express, such as a `blacklist-permission` or a
+    voucher `whitelist-permission` with two or more permissions, or a gate that is on but
+    lists nothing readable or runs `commands`;
+  - a `limiter` no ProVouchers limit matches, such as one with an `amount` of 0 or below
+    (on a voucher, only while CrazyVouchers' dupe protection is off);
+  - `has-argument: true`, `{arg}` or `%arg%` on a voucher, or no `code` value on a code;
+  - a payout that could differ: `chance-commands`, which CrazyVouchers 6.0.2 never runs, a
+    `random-commands` draw the import cannot write with the same odds, or a command with a
+    placeholder CrazyVouchers and ProVouchers fill differently, such as `%player%`;
+  - an item, sound or item setting that CrazyVouchers 6.0.2 fails on, such as
+    `minecraft:diamond` or a sound in uppercase, or an `items` map while
+    `root.use-different-items-layout` is off;
+  - a reward item ProVouchers cannot give as CrazyVouchers did, such as a CraftEngine item,
+    potion effects or an enchanted book's enchantments;
+  - a key that is empty or ends in a dot and has a value, which the import cannot read, or
+    no reward at all.
+- The import reads only the layout CrazyVouchers loads, which `settings.file-system` in
+  `plugins/CrazyVouchers/config.yml` selects: the `vouchers` and `codes` folders for
+  `MULTIPLE`, the default, or `vouchers.yml` and `codes.yml` for `SINGLE`. It used to
+  import both. It lists as skipped, with the reason, each voucher and code of the other
+  layout, a file such as `Vip.YML` whose `.yml` is not in lowercase, the second of two
+  files or entries whose names become one id, and a file that is empty, has no voucher or
+  code section, or cannot be read as YAML. That includes a file the YAML reader of
+  CrazyVouchers 6.0.2 fails on, such as one with an alias (`*name`) to anything but an
+  empty section, a `<<` merge key or text that is not valid UTF-8.
+- When the import cannot read `config.yml` or a file of the layout it imports, a line says
+  that if CrazyVouchers cannot read it either, the server disables CrazyVouchers at startup
+  and none of the imported vouchers and codes work in it. With `MULTIPLE`, holding a voucher
+  or code that CrazyVouchers fails to load adds a line that CrazyVouchers 6.0.2 stops at the
+  first such file, so the server disables it at startup and a reload loads no later file.
+- The import ends with three lines about what no import carries over. CrazyVouchers use
+  counts, offline deliveries and the voucher items it gave out stay behind, so a code
+  already used up in CrazyVouchers can be redeemed again until you disable it or lower its
+  `max-uses`. `crazyvouchers.redeem` is for operators only by default, while
+  `provouchers.redeem`, which `/voucher redeem` needs, is given to every player.
+  CrazyVouchers let operators skip permission and world checks, while ProVouchers
+  conditions apply to operators too, so test as a player who is not an operator.
+- The import matches world names against the loaded worlds, and reads an item id with no
+  `plugin@` that is not vanilla as an item of the first custom-item plugin enabled, so run
+  it on the server with the worlds and custom-item plugins CrazyVouchers used. What it does
+  not hold, other than a code disabled in CrazyVouchers, is live at once, so keep players
+  off until you have tested.
+
+### Fixed
+- `/voucher reload` no longer tells you to switch `{player}` or `{arg}` to `%player%` or
+  `%arg%` in the `permission` of a `permission` condition. The condition checks the node
+  exactly as written, with no placeholder filled, so following the advice changed the node
+  it checks.
 - `/voucher import` lists the reload errors that follow an import with their count and text.
   Each one used to print as `{error}`.
-- While `root.use-different-items-layout` is on, a keyed `items` map imports as CrazyVouchers
-  reads it, with each entry as an item reward: its `material`, `amount`, `name`, `lore`,
-  `enchantments`, `custom-model-data`, `hide-tool-tip`, `unbreakable-item` and `item-model`,
-  and its `settings` for glow, head, skull, damage, color and trim, a trim only on a helmet,
-  chestplate, leggings, boots, wolf armor or an item from `data`, Nexo, Oraxen or
-  ItemsAdder. An entry with `data` imports as `custom: serialized:<data>`, and it and an
-  item of Nexo, Oraxen or ItemsAdder get the damage of `settings.damage`, 0 by default, as
-  CrazyVouchers sets it on them. An item that cannot be damaged, such as a `diamond`, gets
-  a damage of 0 for a `settings.damage` of 0 or more, as CrazyVouchers gives it, so it does
-  not stack with the same item from elsewhere. An enchantment gets level 1, as in
-  CrazyVouchers 6.0.2, unless its level is under a key of its own name, such as
-  `sharpness: {sharpness: 5}`, and is a whole number as CrazyVouchers reads one. A color
-  imports as the one CrazyVouchers gives a leather item, potion or tipped arrow, where a
-  color name it does not know, or a `#RRGGBB` value, gives white, also on an item from
-  `data`, Nexo, Oraxen or ItemsAdder. On a craftengine or hmcwraps item it imports only if
-  the item given in its place is one of those. The import prints a line for each level it
-  writes as 1, for a color on a shield or any other item, for a color on an item from
-  `data` or a plugin, since CrazyVouchers alone gives a shield a base color, and
-  ProVouchers alone colors wolf armor or a filled map read from `data` or from Nexo, Oraxen
-  or ItemsAdder, for `settings.skull` on an entry with `data`, for each item from `data` or
-  a plugin, which CrazyVouchers makes breakable if it is unbreakable while ProVouchers
-  keeps it so, for a `hide-tooltip-advanced` that names a component, and for
-  `settings.patterns` and every other key it does not convert. The map used to be skipped
-  with a line, so the voucher or code gave none of its items.
-- `hide-tool-tip` in a keyed `items` entry and a voucher's `components.hide-tooltip` are not
-  imported while `hide-tooltip-advanced` names a component to hide, since CrazyVouchers then
-  shows the tooltip again, and the import prints a line. A voucher used to hide its whole
-  tooltip there. An id that names no component, such as `enchantment`, changes nothing, as
-  in CrazyVouchers. One that names a component of only some of Minecraft 26.1 to 26.3, such
-  as `waxed`, keeps the hidden tooltip, and the import prints a line naming those versions.
-- A `glowing: remove_glow` or `false` on a voucher, a `Glowing:false` in an `items` line and
-  a keyed `settings.glowing: remove_glow` print a line when the item glows by default, such
-  as a `nether_star`, or is read from `data` or a plugin, since CrazyVouchers removes that
-  glint and ProVouchers keeps it. On a voucher and in an `items` line they used to be
-  dropped without a line.
-- An `item` or an `Item:` written as `plugin@id` imports as `custom: plugin:id` for Nexo,
-  Oraxen and ItemsAdder, such as `nexo@ticket` as `custom: nexo:ticket`, with the vanilla
-  item of that id as its material, or a stone. A voucher whose own item is a craftengine or
-  hmcwraps item gets the vanilla item of that id, or a stone, and the import prints a line.
-  Each used to become a material that ProVouchers could not load.
-- An `item`, an `Item:` or a keyed `material` that is not a vanilla item imports as an item
-  of ItemsAdder, Oraxen or Nexo while that plugin is the first of CraftEngine, ItemsAdder,
-  Oraxen, Nexo and HMCWraps that is enabled on the server, as CrazyVouchers reads it, such
-  as `ticket` as `custom: nexo:ticket` while Nexo is the first. While CraftEngine or
-  HMCWraps is the first, a voucher's own item gets a stone with a line, and while none of
-  them is enabled, the id imports as a stone with a line, as in CrazyVouchers. An `item` or
-  `Item:` used to become a material that ProVouchers could not load.
-- `item: paper#123` imports as `material: PAPER` with `custom-model-data: 123`. A voucher's
-  `custom-model-data` imports for any whole number but -1, as in CrazyVouchers, where it
-  used to import only above 0. A second number, a text, and model data on a custom item each
-  print a line.
-- An `items` line imports as CrazyVouchers reads it. `Unbreakable-Item` and `Hide-Tool-Tip`
-  import as `unbreakable` and `hide-tooltip`, and an older enchantment name such as
-  `DAMAGE_ALL` as the enchantment it names; they used to become an enchantment or part of the
-  name. `Unbreakable-Item` removes an Unbreakable the item already has, whether it is `true`
-  or not, as in CrazyVouchers, so a second `Unbreakable-Item:true` gives none. After an
-  `Item:` of Nexo, Oraxen or ItemsAdder, the import prints a line for it, since CrazyVouchers
-  then makes that item breakable if it is unbreakable, while ProVouchers keeps it so.
-  `Custom-Model-Data` prints a line, since CrazyVouchers 6.0.2 never applies it there.
-  A line with no `Item:` gives a stone, not paper. A value keeps its spaces and loses every
-  copy of its option's name, so `Amount: 3` gives 1, `Glowing: true` gives no glow and
-  `Name:Named head` names the item `d head`, as in CrazyVouchers. The import prints a line
-  for an `Amount` or `Damage` that it reads as no number.
-- An `items` line reads its options in order, as CrazyVouchers does: a blank `Item:`
-  changes nothing, any other `Item:` sets the amount back to 1, a `Damage` applies to the
-  item as it is at that point, such as the stone a line starts with for a `Damage` before
-  any `Item:`, and an `Item:` that is neither blank nor a vanilla item drops every option
-  before it but `Name` and `Lore`. The import prints a line for an `Amount` that an `Item:`
-  sets back and for options that an `Item:` drops. A vanilla `Item:` keeps what the item
-  has, such as its damage.
-- An `items` line `Damage` of 0 or more on an item that cannot be damaged, such as a
-  `diamond`, imports as `damage: 0`, as CrazyVouchers gives it, so the item does not stack
-  with the same item from elsewhere, and the import prints a line for one above 0. On an
-  item of Nexo, Oraxen or ItemsAdder, a `Damage` of 0 or more imports as written, as in a
-  keyed `items` entry. An `items` line used to import any `Damage` as written, -1 included.
-- An enchantment name that Minecraft does not have, such as `Unbreakable:true` or
-  `Durability:500` in an `items` line or `tier` in a keyed `items` entry, is skipped with a
-  line, as CrazyVouchers skips it, so a glowing item keeps its glow. A name with a number,
-  such as `Durability:500`, used to import as an enchantment ProVouchers does not have,
-  which took the glow away.
-- A player head imports as CrazyVouchers shows it. A `player` of up to 16 characters is a
-  player name, `source: name`, and a longer one is a skin address, with
-  `https://textures.minecraft.net/texture/` put before it unless it starts with that. A name
-  used to become a texture address, which showed no skin. A `player` or `skull` head applies
-  only to a `player_head` item, and the import prints a line for one on another item in an
-  `items` line, and for a name no player can have. On a voucher, `settings.player`,
-  `settings.skull`, `settings.glowing`, `settings.damage` and `settings.trim` print a line
-  and are not imported, since CrazyVouchers reads them only in a keyed `items` entry.
-- Every `sound` imports: the first as `effects.sound`, and each other one as a
-  `sound: <key> <volume> <pitch>` reward line, so a redeem plays them all, as in
-  CrazyVouchers. The import used to keep only the first and print a line. A quoted `volume`
-  or `pitch`, such as `pitch: '1.5'`, imports as that number.
-- A voucher with no `item` imports with a stone, as in CrazyVouchers, where it used to get
-  paper, and `glowing: true` gives the voucher item its glow, as `add_glow` does.
-- A voucher's own `settings.color`, or its `settings.rgb` while the color is empty, imports
-  as the color CrazyVouchers gives its item, as in a keyed `items` entry. On a leather item,
-  potion or tipped arrow, a color name CrazyVouchers does not know, such as `pink`, and a
-  `#RRGGBB` value give white, and three parts that are not whole numbers of 0 to 255 with
-  no space, such as `10, 20, 30`, hold the voucher for review, since CrazyVouchers fails to
-  load it. A color on a shield or any other item prints a line and is not imported. A color
-  ProVouchers reads used to import as written, and any other was skipped with a line, so a
-  voucher CrazyVouchers fails to load stayed enabled, and a `#RRGGBB` value, or a color on a
-  `wolf_armor` or `filled_map`, showed a color CrazyVouchers does not give. On an item of
-  Nexo, Oraxen or ItemsAdder, such as `nexo@ticket`, the color imports as CrazyVouchers
-  reads it, three such parts hold the voucher, since CrazyVouchers fails to load it if that
-  item is a leather item, potion or tipped arrow, and the import prints a line, since
-  CrazyVouchers drops the potion type, effects and custom potion name of a potion or
-  tipped arrow (and its color, for a value it reads as no color, such as `1,2`),
-  CrazyVouchers alone gives a shield a base color, and ProVouchers alone colors wolf armor
-  or a filled map. On a craftengine or hmcwraps item, three such parts hold the voucher the
-  same way, and the color imports only if the item ProVouchers shows in its place is a
-  leather item, potion or tipped arrow.
-- With the default `MULTIPLE` layout, when the import holds a voucher or code because
-  CrazyVouchers fails to load it, it also prints a line that CrazyVouchers 6.0.2 stops at
-  the first such file, so the server disables CrazyVouchers at startup and a reload loads
-  no file after that one.
-- A voucher's `display-damage` below -1, such as `-5`, and a keyed `items` entry's
-  `settings.damage` below -1 hold the voucher or code for review, since Paper refuses a
-  negative damage, so CrazyVouchers fails to load it. A `Damage` below -1 in an `items` line
-  holds it too, since CrazyVouchers gives a red terracotta named ERROR in place of that
-  item. Such a `display-damage` used to import enabled with no damage.
-- An imported firework bursts as the one CrazyVouchers spawns: a large ball, where it used
-  to be a small one, in the colors of `options.firework.colors` split at each comma
-  followed by a space. A part that is not a color name CrazyVouchers reads, such as
-  `pink`, `#FF0000` or `red,blue` with no space after its comma, gives white, and so does
-  a value that is blank, missing or a list, each with a line. A value that leaves no part,
-  such as `', '`, makes CrazyVouchers spawn a firework with no color, which Minecraft draws
-  in `30,27,27`, and the import gives that color, with a line. The colors used to be split
-  at every comma, a list was read as its text, a missing value gave no firework, and a
-  part ProVouchers reads gave its own color, while one it does not, such as `pink`, or a
-  value that leaves no part kept the voucher or code from loading. `options.fireworks`,
-  which CrazyVouchers never reads, prints a line, and its `colors` are no longer read in
-  place of a missing `options.firework.colors`.
-- A voucher's `display-trim`, a keyed `items` entry's `settings.trim` and an `items` line
-  `Trim` on an item ProVouchers does not trim, such as `paper` or a `diamond_sword`, print a
-  line and are not imported, since ProVouchers trims only a helmet, a chestplate, leggings,
-  boots or wolf armor, while CrazyVouchers gives any item a trim whose material and pattern
-  the server has. On an item read from `data` or from Nexo, Oraxen or ItemsAdder, the trim
-  imports with a line, and on a craftengine or hmcwraps item it imports only if the item
-  given in its place is one ProVouchers trims. A `display-trim` or `Trim` used to import
-  without a line, and ProVouchers did not apply it.
-- A voucher or code with a key that is empty or ends in a dot and has a value, such as
-  `''` under `settings.potions`, imports without that key and is held for review, with a
-  line naming the key, since the import cannot read it. In `vouchers.yml` or `codes.yml`,
-  an entry whose own name is such a key, such as `.`, is listed as skipped. When a file is
-  listed as having no `voucher:`, `voucher-code:`, `vouchers:` or `voucher-codes:`
-  section, its line names each such key at its top. In `config.yml`, such a key changes
-  none of the settings the import reads there: `settings.file-system`,
-  `settings.dupe-protection.enabled` and `root.use-different-items-layout`. A voucher or
-  code file with such a key used to stop `/voucher import crazyvouchers` with an error and
-  no report, unless the key was made only of dots, such as `.`, which was read as `''`.
-- A file that the YAML reader of CrazyVouchers 6.0.2 fails on in one of the ways listed
-  here is handled as a file the import cannot read as YAML, since CrazyVouchers cannot load
-  it either. That reader fails on an alias to anything but a section with only sections in
-  it, as keys and values at any depth, such as an empty section, so `*name` in
-  `lore: [ *name ]` after `name: &name '&bKit'` stops it, as does a section or list that
-  holds itself, such as `loop: &x {again: *x}`. It also fails on a `<<` merge key, on a
-  key that YAML reads as null, such as `~` or `null`, on a list tagged `!!omap` or
-  `!!pairs` that is not empty, on more than 50 aliases to sections and lists, on a key or
-  value, other than an alias, inside more than 50 sections and lists, counting the file
-  itself as one, and on a file that is not valid UTF-8, such as one saved as Windows-1252
-  with an accented letter in it. In a voucher or code file, an alias, merge key, null key
-  or such list used to be read as Bukkit reads it, and a section that holds itself stopped
-  `/voucher import crazyvouchers` with an error and no report. A file that is not valid
-  UTF-8 used to be read with a replacement character in place of each part that is not.
-- When the import cannot read `config.yml` or a file of the layout it imports as YAML, it
-  prints a line that if CrazyVouchers cannot read that file either, the server disables
-  CrazyVouchers at startup and none of the imported vouchers and codes work in it. When
-  `config.yml` cannot be read, the line names only that file, the import reads the folders,
-  as for `MULTIPLE`, and it lists each entry of `vouchers.yml` and `codes.yml`, or the file
-  when it cannot be read, as not imported for that reason. It lists them the same way,
-  naming the value, when `settings.file-system` is neither `SINGLE` nor `MULTIPLE`, such as
-  `BOTH`.
+- `/voucher import crazyvouchers` converts each setting as CrazyVouchers 6.0.2 applies it
+  where ProVouchers can, and prints a `!` line for most of what it cannot carry over
+  exactly. Earlier versions could leave out a permission, world or placeholder gate or a
+  limit, add a gate or limit CrazyVouchers never applied, import a code enabled that
+  CrazyVouchers refused, pay out differently and write files that do not load.
+  [The docs page](https://alaz.so/provouchers/docs/switching-from-crazyvouchers) has the
+  full rules and the differences that get no line. Also:
+  - A `limiter` that is on gives its `amount` as `uses-per-player` with no `max-uses`. As
+    CrazyVouchers 6.0.2 limits only the first player who redeems, this is stricter: raise
+    `uses-per-player` if your players are used to more. Earlier imports wrote the older
+    `limit` key, or else `amount`, as `max-uses` (a cap for the whole server). They read a
+    quoted cooldown `interval`, such as `'30'`, as 5 seconds.
+  - A code whose `limiter` is off imports with `max-uses: 1`, as CrazyVouchers lets it be
+    redeemed once on the whole server. Earlier imports wrote no `max-uses`, so every player
+    can redeem such a code once: add `max-uses: 1` or import it again.
+  - With `settings.dupe-protection.enabled` on in CrazyVouchers, a voucher imports with
+    `stackable: false`, ProVouchers' anti-dupe, unless its `override-anti-dupe` is on.
+    Earlier imports wrote no `stackable`, so those vouchers have no anti-dupe: add
+    `stackable: false` or import them again.
+  - A voucher's `required-placeholders` give one `papi` condition for each placeholder, a
+    key with a dot included, with the value of the last entry when several check one, and
+    a line naming each earlier entry with another value. Each entry used to give a
+    condition of its own, so a voucher that checks one placeholder for two values that
+    differ in more than letter case refused every player.
+  - A code's `required-placeholders`, which CrazyVouchers never checks, are not imported,
+    with a line. Earlier imports wrote them as `papi` conditions.
+  - A voucher's `whitelist-worlds` names each world as the loaded world is named, as
+    CrazyVouchers ignores case. A code whose `whitelist-worlds` is on is held, with no
+    `world` condition. Earlier imports wrote each world as listed, and a `world` condition
+    matches names exactly, so a voucher refuses every player in a world it names in another
+    case. They wrote a code's worlds as a `world` condition, where CrazyVouchers refuses the
+    code, so such a code works only there.
+  - With `SINGLE`, an entry whose name holds a dot, such as `vip.rank`, imports as its own
+    voucher or code, `vip_rank`. Earlier imports merged entries such as `vip.rank` and
+    `vip.gold` into one voucher or code `vip`: unless `vip` is an entry too, delete it once
+    the import writes `vip_rank` and `vip_gold`. A later entry such as `vip.options` also
+    replaced the `options` of an entry `vip`, so `vip` could import without its limits and
+    conditions: import it again.
+  - A `chance-commands` line with a chance of 0 or below is not written, and its hold line
+    names it; it used to stop the file from loading. `{prefix}` in `options.message`,
+    `options.whitelist-worlds.message` or `options.required-placeholders-message`, which
+    CrazyVouchers fills with its prefix, is removed, with a line.
+  - `Unbreakable-Item:true` in an `items` line gives an Unbreakable to an item without one,
+    and any `Unbreakable-Item`, whatever its value, removes one the item has, so a second
+    `Unbreakable-Item:true` gives none. On an item of Nexo, Oraxen or ItemsAdder, an
+    `items` line `Damage` of 0 or more imports as written.
+  - The import prints a line for the `commands` of a `blacklist-permission` that is on. When
+    it cannot finish writing a file, such as on a full disk, it deletes the part it wrote,
+    so the file does not load without its limits and conditions, and the next import
+    writes it again.
+
+  Vouchers and codes imported before 1.9.1 keep what that import wrote, without these holds
+  and fixes, as the import skips a voucher or code whose id, or whose code, ProVouchers
+  already has. To import them again, move their files out of the `vouchers` and `codes`
+  folders of `plugins/ProVouchers`, run `/voucher reload` so ProVouchers unloads them, run
+  `/voucher import crazyvouchers`, then copy back any edits you had made.
 
 ## [1.9.0] - 2026-12-25
 
