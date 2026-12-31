@@ -10,10 +10,8 @@ import so.alaz.provouchers.antidupe.DupeDetector;
 import so.alaz.provouchers.antidupe.VoucherStamp;
 import so.alaz.provouchers.api.VoucherService;
 import so.alaz.provouchers.command.Diagnostics;
-import so.alaz.provouchers.command.ShopCommand;
 import so.alaz.provouchers.command.StashCommand;
 import so.alaz.provouchers.command.VoucherCommand;
-import so.alaz.provouchers.comficonf.ComfiConfIntegration;
 import so.alaz.provouchers.condition.ConditionRegistry;
 import so.alaz.provouchers.config.CodeBatches;
 import so.alaz.provouchers.config.CodeGenerator;
@@ -51,7 +49,6 @@ import so.alaz.provouchers.gui.ConfirmGui;
 import so.alaz.provouchers.gui.FromhandGui;
 import so.alaz.provouchers.gui.PreviewGui;
 import so.alaz.provouchers.gui.RewardPreviewGui;
-import so.alaz.provouchers.gui.ShopGui;
 import so.alaz.provouchers.gui.StashGui;
 import so.alaz.provouchers.gui.VoucherAdminMenu;
 import so.alaz.provouchers.listener.CooldownLoadListener;
@@ -74,7 +71,6 @@ import so.alaz.provouchers.platform.Text;
 import so.alaz.provouchers.placeholder.VoucherPlaceholders;
 import so.alaz.provouchers.redeem.RedeemHandler;
 import so.alaz.provouchers.redeem.RewardExecutor;
-import so.alaz.provouchers.shop.ShopService;
 import so.alaz.provouchers.storage.Backend;
 import so.alaz.provouchers.storage.SslMode;
 import so.alaz.provouchers.storage.StorageConfig;
@@ -122,8 +118,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
     /** How long disabling waits for the final FastStats send, which a stalled network would otherwise hold open. */
     private static final Duration METRICS_SEND_WAIT = Duration.ofSeconds(5);
 
-    /** Name of the ComfiConf bridge plugin. Written out here: the API's constant would load an API class. */
-    private static final String COMFICONF = "ComfiConf";
 
     /** The SQLite database file in the plugin's data folder. */
     private static final String SQLITE_FILE = "data.db";
@@ -132,8 +126,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
     private final AtomicReference<LiveSettings> liveSettings = new AtomicReference<>();
 
     private VoucherStorage storage;
-    /** The ComfiConf registration of config.yml; null while none is registered. */
-    private ComfiConfHook comfiConf;
     private Metrics metrics;
     private GuiManager guiManager;
     private DiscordWebhook discordWebhook;
@@ -202,12 +194,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
 
         VoucherRegistry registry = new VoucherRegistry();
         Text text = new Text();
-        for (String lang : new String[] {"en", "de", "fr", "es", "pl", "da", "nl"}) {
-            saveResourceIfMissing("lang/" + lang + ".yml");
-        }
-        Messages messages = new Messages(getDataFolder(),
-            getConfig().getString("locale.default", "en"),
-            getConfig().getBoolean("locale.per-player", true));
+        saveResourceIfMissing("lang/en.yml");
+        Messages messages = new Messages(getDataFolder(), "en", false);
         for (String problem : messages.startupProblems()) {
             getComponentLogger().warn(text("Language file error: " + problem, NamedTextColor.YELLOW));
         }
@@ -274,15 +262,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
             giveService.overflowPolicy(stashService,
                 () -> "stash".equalsIgnoreCase(getConfig().getString("stash.overflow", "drop")));
         }
-        boolean shopEnabled = getConfig().getBoolean("shop.enabled", false);
-        if (shopEnabled) {
-            ShopService shopService = new ShopService(registry, hooks, factory, giveService, scheduler,
-                liveSettings::get, counters, text, messages, getComponentLogger());
-            ShopGui shopGui = new ShopGui(shopService, registry, hooks, factory, guiManager, scheduler, text,
-                messages, liveSettings::get, getComponentLogger());
-            new ShopCommand(shopGui, text, messages)
-                .register(this, getConfig().getStringList("shop.command-aliases"));
-        }
 
         getServer().getPluginManager().registerEvents(
             new VoucherInteractListener(stamp, redeemHandler, registry, rewardPreviewGui,
@@ -304,11 +283,8 @@ public final class ProVouchersPlugin extends JavaPlugin {
         Diagnostics diagnostics = new Diagnostics(this, storage, registry, hooks, messages,
             () -> backend.name().toLowerCase(Locale.ROOT)
                 + (backend == Backend.SQLITE ? "" : ", ssl-mode " + storageSslMode),
-            () -> metrics, this::comfiConfStatus, this::placeholderStatus,
-            () -> shopEnabled
-                ? ShopService.status(liveSettings.get().shop(), registry::getVoucher, hooks.get(EconomyHook.class),
-                    Instant.now())
-                : "<gray>off",
+            () -> metrics, () -> "<gray>disabled", this::placeholderStatus,
+            () -> "<gray>off",
             getConfig().getBoolean("metrics.enabled", true));
         FromhandGui fromhandGui = new FromhandGui(guiManager, configManager, messages, text, stamp, getDataFolder());
         MigrationService migrationService = new MigrationService(
@@ -319,7 +295,7 @@ public final class ProVouchersPlugin extends JavaPlugin {
             counters::recordCodesGenerated);
         new VoucherCommand(registry, giveService, redeemHandler, configManager, previewGui, text,
             messages, diagnostics, storage, scheduler, fromhandGui, migrationService, stashService, bundleService,
-            codeBatches, this::onConfigReloaded, () -> liveSettings.get().shop().problems(), counters)
+            codeBatches, this::onConfigReloaded, List::of, counters)
             .register(this, getConfig().getStringList("command-aliases"));
 
         getServer().getServicesManager().register(VoucherService.class,
@@ -327,10 +303,9 @@ public final class ProVouchersPlugin extends JavaPlugin {
             ServicePriority.Normal);
 
         metrics = VoucherMetrics.start(this, registry, counters,
-            () -> backend.name().toLowerCase(Locale.ROOT), () -> storageSslMode, shopEnabled);
+            () -> backend.name().toLowerCase(Locale.ROOT), () -> storageSslMode, false);
         ErrorReports.install(metrics != null ? metrics::report : null);
 
-        hookComfiConf();
         registerPlaceholders(registry, cooldowns, messages, counters, stashEnabled);
 
         getComponentLogger().info(text("ProVouchers enabled with " + registry.voucherCount()
@@ -353,11 +328,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
         if (reads != null) {
             placeholderReads = null;
             closeQuietly("stop the placeholder reads", reads::shutdownNow);
-        }
-        ComfiConfHook registration = comfiConf;
-        if (registration != null) {
-            comfiConf = null;
-            closeQuietly("unregister from ComfiConf", registration::close);
         }
         if (guiManager != null) {
             closeQuietly("close open menus", guiManager::closeAll);
@@ -505,40 +475,6 @@ public final class ProVouchersPlugin extends JavaPlugin {
     }
 
     /**
-     * Registers config.yml with ComfiConf when its bridge is enabled. The plugin keeps working in every branch: no
-     * class loaded before this call names a ComfiConf API type.
-     */
-    private void hookComfiConf() {
-        if (!getServer().getPluginManager().isPluginEnabled(COMFICONF)) {
-            getLogger().info("ComfiConf is not installed; settings are edited in config.yml only");
-            return;
-        }
-        Path dataFolder = getDataFolder().toPath();
-        try {
-            comfiConf = ComfiConfIntegration.register(this, dataFolder.resolve("config.yml"),
-                dataFolder.resolve("backups"), this::reloadMainConfig);
-            getLogger().info("Registered " + comfiConf.resourceId() + " with ComfiConf");
-        } catch (LinkageError e) {
-            Plugin bridge = getServer().getPluginManager().getPlugin(COMFICONF);
-            getLogger().warning(incompatibleBridgeMessage(
-                bridge == null ? "?" : bridge.getPluginMeta().getVersion(), e));
-        } catch (RuntimeException e) {
-            getLogger().log(Level.WARNING, "Could not register with ComfiConf; continuing without it", e);
-        }
-    }
-
-    /** Warning for an installed ComfiConf whose classes do not match the API this plugin was compiled against. */
-    static String incompatibleBridgeMessage(String bridgeVersion, LinkageError error) {
-        String missing = error.getMessage() == null
-            ? error.getClass().getSimpleName()
-            : "missing " + error.getMessage().replace('/', '.');
-        return "The installed ComfiConf " + bridgeVersion + " does not include the ComfiConf API this plugin needs ("
-            + missing + "). Update ComfiConf to the version this plugin was built for"
-            + " (https://docs.comficonf.com/bridge/updating#when-a-plugin-needs-a-newer-bridge); settings are"
-            + " edited in config.yml only until then.";
-    }
-
-    /**
      * Re-reads config.yml into the copy {@link #getConfig()} returns and applies the settings that need no restart,
      * logging their problems and a {@code stash.expire-after} that is not a lifetime.
      * Returns false and keeps the loaded copy when the file is missing or does not parse, which
@@ -565,38 +501,10 @@ public final class ProVouchersPlugin extends JavaPlugin {
         if (redeemHandler != null) {
             redeemHandler.rescaleLimits(settings.limits());
         }
-        for (String problem : settings.shop().problems()) {
-            getLogger().warning(problem);
-        }
     }
 
-    /**
-     * What ComfiConf is doing, for {@code /voucher doctor}: the registered resource, the bridge installed without a
-     * registration (its classes were unreachable at enable, or registering failed), or no bridge at all.
-     */
-    private String comfiConfStatus() {
-        ComfiConfHook registration = comfiConf;
-        if (registration != null && registration.isRegistered()) {
-            return "<white>" + registration.resourceId() + " <green>(registered)";
-        }
-        return getServer().getPluginManager().isPluginEnabled(COMFICONF)
-            ? "<yellow>installed, not registered"
-            : "<gray>not installed";
-    }
-
-    /**
-     * Applies config.yml for {@code /voucher reload}, then tells ComfiConf that the file changed outside it, so open
-     * editors load the newer values. Returns false when the file could not be read and nothing was applied.
-     */
     private boolean onConfigReloaded() {
-        if (!reloadMainConfig()) {
-            return false;
-        }
-        ComfiConfHook registration = comfiConf;
-        if (registration != null) {
-            registration.notifyChanged();
-        }
-        return true;
+        return reloadMainConfig();
     }
 
     /** The {@code cooldown.tiers} config section as tier-name to multiplier; read once at enable. */

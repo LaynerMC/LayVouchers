@@ -5,18 +5,6 @@
 # Needs a restart.
 command-aliases: [ vouchers ]
 
-locale:
-  # Language for plugin messages. Seven languages ship in lang/ and can be edited there:
-  # en, de, fr, es, pl, da and nl. For another language, copy en.yml to lang/<code>.yml
-  # (for example lang/it.yml), translate the values, and either set "default" to that code
-  # or leave per-player on. Missing keys fall back to English.
-  # Editing a lang file is picked up by /voucher reload; changing the settings below
-  # needs a server restart.
-  default: en
-  # When true, each player sees messages in their Minecraft client language if a matching
-  # lang/<code>.yml exists, otherwise the default above. Console always uses the default.
-  per-player: true
-
 storage:
   # Backend: sqlite | mysql | mariadb | postgres
   # SQLite is file-based and needs no extra setup; the others connect to a server.
@@ -138,32 +126,6 @@ stash:
   notify-on-join: true       # tell a joining player when rewards are waiting
   expire-after: ""           # entries lapse after this (e.g. 30d); blank = never
   overflow: drop             # when a give does not fit: drop the items, or stash them
-
-# The voucher shop: a menu (/vouchershop) where players buy vouchers with your server's
-# economy (Vault and an economy plugin are needed). Nothing is for sale until you add
-# listings, and ProVouchers sets no prices: every price here is yours.
-# Changing enabled or command-aliases needs a restart; title, rows and listings apply
-# on /voucher reload.
-shop:
-  enabled: false
-  command-aliases: [ vshop ]   # extra names for /vouchershop; add shop when no other plugin uses it
-  title: "<gradient:#FFD700:#FF8A00>Voucher Shop"
-  rows: 6                      # menu height, 1 to 6; the menu always has at least 3 rows
-  # One entry per listing, shown in this order. The key names the listing (letters,
-  # digits, _ and -). voucher is the voucher id and defaults to the key. price is what one
-  # purchase costs in your economy's money and has no default. amount is how many copies
-  # one purchase gives (1 to 64, default 1); a voucher with stackable: false, or one whose
-  # item does not stack, such as an enchanted book, takes one inventory slot per copy, so
-  # at most 36 of it fit. permission, when set, shows the listing only to players who have
-  # it.
-  #listings:
-  #  example:
-  #    price: set-me
-  #  example_x10:
-  #    voucher: example
-  #    amount: 10
-  #    price: set-me
-  #    permission: myserver.shop.example
 
 # ProVouchers' own placeholders for scoreboards, tab lists and holograms:
 # %provouchers_...% with PlaceholderAPI, <provouchers_...> with MiniPlaceholders.

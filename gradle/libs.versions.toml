@@ -1,7 +1,7 @@
 [versions]
 shadow          = "9.6.1"
 foojay          = "1.0.0"
-paper           = "26.1.2.build.66-stable"
+paper           = "26.3.build.278-stable"
 annotations     = "26.1.0"
 placeholderapi  = "2.12.3"
 miniplaceholders = "3.2.0"
@@ -20,7 +20,6 @@ nexo            = "1.31.0"
 headdatabase    = "1.3.0"
 worldguard      = "7.0.22"
 worldedit       = "7.4.6"  # the WorldEdit version WorldGuard 7.0.22 is built against
-comficonf       = "0.1.0"
 junit           = "6.1.3"
 assertj         = "3.27.7"
 mockito         = "5.25.0"
@@ -55,7 +54,6 @@ worldguard-core          = { module = "com.sk89q.worldguard:worldguard-core",   
 worldedit-bukkit         = { module = "com.sk89q.worldedit:worldedit-bukkit",      version.ref = "worldedit" }
 worldedit-core           = { module = "com.sk89q.worldedit:worldedit-core",        version.ref = "worldedit" }
 # ComfiConf API, compileOnly; provided at runtime by the ComfiConf bridge plugin, never bundled.
-comficonf-api            = { module = "com.comficonf:comficonf-api",               version.ref = "comficonf" }
 junit-jupiter            = { module = "org.junit.jupiter:junit-jupiter",        version.ref = "junit" }
 junit-platform-launcher  = { module = "org.junit.platform:junit-platform-launcher" }
 assertj-core             = { module = "org.assertj:assertj-core",               version.ref = "assertj" }

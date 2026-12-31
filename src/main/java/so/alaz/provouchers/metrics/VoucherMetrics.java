@@ -9,7 +9,6 @@ import so.alaz.provouchers.config.StashExpiry;
 import so.alaz.provouchers.reward.RewardLine;
 import so.alaz.provouchers.reward.RewardSet;
 import so.alaz.provouchers.reward.RewardType;
-import so.alaz.provouchers.shop.ShopSettings;
 import so.alaz.provouchers.voucher.RewardLore;
 import so.alaz.provouchers.voucher.Voucher;
 import so.alaz.provouchers.voucher.VoucherCode;
@@ -139,9 +138,6 @@ public final class VoucherMetrics {
                 () -> RedeemLimits.from(config.get(), ignored -> { }).codeGuessing()),
             MetricChart.counter("rate_limited", counters::rateLimited),
             MetricChart.counter("code_limits_reached", counters::codeLimitsReached),
-            // Shop
-            MetricChart.number("shop_listings", () -> shopEnabled ? shopListings(config.get()) : 0),
-            MetricChart.counter("shop_purchases", counters::shopPurchases),
             // Imports
             MetricChart.counter("imports_run", counters::importsRun),
             MetricChart.counter("definitions_imported", counters::definitionsImported),
@@ -364,10 +360,6 @@ public final class VoucherMetrics {
         return "stash".equalsIgnoreCase(config.getString("stash.overflow", "drop")) ? "stash" : "drop";
     }
 
-    /** The number of valid shop listings in the configuration. */
-    private static int shopListings(Configuration config) {
-        return ShopSettings.from(config).listings().size();
-    }
 
     private static boolean usesStashExpiry(Configuration config) {
         return StashExpiry.millis(config, problem -> { }) > 0;

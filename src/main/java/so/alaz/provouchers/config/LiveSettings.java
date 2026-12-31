@@ -1,7 +1,6 @@
 package so.alaz.provouchers.config;
 
 import org.bukkit.configuration.file.FileConfiguration;
-import so.alaz.provouchers.shop.ShopSettings;
 
 import java.util.function.Consumer;
 
@@ -24,7 +23,6 @@ import java.util.function.Consumer;
  * @param stashTitle title of the Stash menu, as MiniMessage
  * @param stashRows height of the Stash menu
  * @param limits how fast one player can start redeems, and how many unknown codes they can try
- * @param shop the voucher shop's menu title, menu height and listings
  */
 public record LiveSettings(
     boolean removeOnDiscovery,
@@ -38,8 +36,7 @@ public record LiveSettings(
     boolean blockEntityUse,
     String stashTitle,
     int stashRows,
-    RedeemLimits limits,
-    ShopSettings shop
+    RedeemLimits limits
 ) {
 
     /** Reads the live settings from a loaded config.yml, falling back to the shipped defaults. */
@@ -65,7 +62,6 @@ public record LiveSettings(
             config.getBoolean("redeem.block-entity-use", true),
             config.getString("stash.title", "<gradient:#FFD700:#FF8A00>Your Stash"),
             config.getInt("stash.rows", 6),
-            RedeemLimits.from(config, problems),
-            ShopSettings.from(config));
+            RedeemLimits.from(config, problems));
     }
 }

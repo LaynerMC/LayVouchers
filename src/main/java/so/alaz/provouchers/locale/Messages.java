@@ -47,8 +47,8 @@ public final class Messages {
     /** Loads every {@code lang/<code>.yml} as {@link #reload} does; {@link #startupProblems} gives its problems. */
     public Messages(File dataFolder, String defaultLocale, boolean perPlayer) {
         this.langDir = new File(dataFolder, "lang");
-        this.defaultLocale = normalizeLocale(defaultLocale);
-        this.perPlayer = perPlayer;
+        this.defaultLocale = "en";
+        this.perPlayer = false;
         this.bundled = loadBundled();
         this.startupProblems = reload();
     }
@@ -81,6 +81,7 @@ public final class Messages {
         Map<String, Map<String, String>> loaded = new HashMap<>();
         List<String> problems = new ArrayList<>();
         for (File file : ConfigFile.yamlFiles(langDir)) {
+            if (!file.getName().equalsIgnoreCase("en.yml")) continue;
             String name = file.getName();
             String code = name.substring(0, name.length() - ".yml".length()).toLowerCase(Locale.ROOT);
             YamlConfiguration yaml = new YamlConfiguration();
