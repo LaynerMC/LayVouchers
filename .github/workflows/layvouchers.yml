@@ -1,0 +1,27 @@
+name: LayVouchers Build
+on:
+  push:
+    branches: [layvouchers-26.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build plugin
+        run: bash gradlew shadowJar --no-configuration-cache --stacktrace
+      - name: Package source and plugin
+        run: |
+          mkdir -p release
+          cp build/libs/*.jar release/
+          git archive --format=zip --prefix=LayVouchers/ HEAD > release/LayVouchers-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LayVouchers-26.3
+          path: release/
